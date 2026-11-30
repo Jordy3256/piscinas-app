@@ -49,7 +49,7 @@
 <section class="card"><h3>📷 Evidencia fotográfica</h3>
 {% if fotos %}<div class="photo-grid">{% for foto in fotos %}<div class="photo-tile">
 <strong>{% if forloop.counter == 1 %}Antes de iniciar{% elif forloop.counter == 2 %}Después de finalizar{% elif forloop.counter == 3 %}pH y cloro{% else %}Evidencia {{ forloop.counter }}{% endif %}</strong>
-<a href="{% url 'portal_clientes:foto_mantenimiento' mantenimiento.pk foto.pk %}" target="_blank" rel="noopener noreferrer" aria-label="Ampliar fotografía {{ forloop.counter }}"><img src="{% url 'portal_clientes:foto_mantenimiento' mantenimiento.pk foto.pk %}" alt="{{ foto.descripcion|default:'Fotografía del mantenimiento' }}" loading="lazy"></a>
+<a href="{% url 'portal_clientes:foto_mantenimiento' mantenimiento.pk foto.pk %}" target="_blank" rel="noopener noreferrer" aria-label="Ampliar fotografía {{ forloop.counter }}"><img decoding="async" src="{% url 'portal_clientes:foto_mantenimiento' mantenimiento.pk foto.pk %}" alt="{{ foto.descripcion|default:'Fotografía del mantenimiento' }}" loading="lazy"></a>
 </div>{% endfor %}</div>
 {% else %}<p class="muted">Sin fotografías disponibles.</p>{% endif %}</section>
 <section class="card"><h3>◷ Registro del mantenimiento</h3>
