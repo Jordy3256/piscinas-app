@@ -2,112 +2,27 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>AQUO 360 | Asistencia inteligente para piscinas</title>
-  <meta name="description" content="AQUO 360 te ayuda a diagnosticar, mantener y entender tu piscina con recomendaciones, dosificaciones y planes inteligentes.">
-  <meta name="theme-color" content="#063f83">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="AQUO 360">
-  <meta name="application-name" content="AQUO 360">
-  <link rel="icon" type="image/png" sizes="32x32" href="{% static 'dashboard/icons/aquo-favicon-32.png' %}?v=20261001">
-  <link rel="icon" type="image/png" sizes="48x48" href="{% static 'dashboard/icons/aquo-favicon-48.png' %}?v=20261001">
-  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'dashboard/icons/aquo-apple-touch.png' %}?v=20261001">
-
-  <link rel="manifest" href="/dashboard/manifest.json?v=20261001-aquo">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'dashboard/jvaqua-login.css' %}?v=20261031-aquo-login-v34-tropical-auto">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JVAQUA | Sistema integral de gestión</title>
+<meta name="description" content="Acceso al sistema integral de JVAQUA POOL SERVICES para administración, trabajadores y clientes.">
+<meta name="theme-color" content="#082b43">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JVAQUA">
+<meta name="application-name" content="JVAQUA">
+<link rel="icon" type="image/png" href="{% static 'dashboard/icons/icon-192.png' %}">
+<link rel="apple-touch-icon" href="{% static 'dashboard/icons/icon-192.png' %}">
+<link rel="manifest" href="/dashboard/manifest.json?v=20261130-jvaqua">
+<link rel="stylesheet" href="{% static 'dashboard/jvaqua-login.css' %}?v=20261130-logo">
 </head>
 <body>
-<div class="login-page">
-  <div class="aquo-pool-backdrop" aria-hidden="true"></div>
-  <div class="water-lines" aria-hidden="true"><i></i><i></i><i></i></div>
+<main class="login-page">
 
-  <section class="login-brand" aria-label="AQUO 360">
-
-    <div class="brand-main">
-      <div class="brand-kicker">✦ Tecnología inteligente para tu piscina</div>
-      <h1>Tu piscina, <span>más inteligente con AQUO.</span></h1>
-      <p>
-        Analiza el agua, calcula tratamientos y organiza el mantenimiento de tu piscina con la ayuda de AQUO, el asistente inteligente de JVAQUA.
-      </p>
-
-      <div class="aquo-ai-hero" aria-label="AQUO, inteligencia artificial para piscinas">
-        <div class="aquo-ai-halo" aria-hidden="true"></div>
-        <div class="aquo-ai-portrait"><img src="{% static 'dashboard/images/aquo-personaje-completo.png' %}" alt="AQUO, tu asistente inteligente" loading="eager"></div>
-        <button class="aquo-thought" id="aquo-thought" type="button" aria-label="Consejos automáticos de AQUO">
-          <span class="aquo-thought-greeting">¡Hola! Soy AQUO <span aria-hidden="true">💧</span></span>
-          <span class="aquo-thought-message" id="aquo-thought-message" aria-live="polite">¡Aprendamos juntos a cuidar tu piscina!</span>
-          <span class="aquo-thought-hint">Consejos para cuidar tu piscina <span aria-hidden="true">✦</span></span>
-        </button>
-        <div class="aquo-ai-copy">
-          <span class="aquo-ai-pill"><span class="aquo-ai-pulse"></span> ASISTENTE CON INTELIGENCIA ARTIFICIAL</span>
-          <h2>Hola, soy <em>AQUO.</em></h2>
-          <p>Tu asistente inteligente para piscinas. Cuéntame qué pasa con el agua y te guío paso a paso: qué revisar, cuánto aplicar y qué hacer después.</p>
-          <div class="aquo-ai-metrics"><span>✦ Diagnóstico de agua</span><span>◈ Cálculo de dosis</span><span>✓ Guía paso a paso</span></div>
-        </div>
-      </div>
-      <div class="brand-features">
-        <article class="brand-feature">
-          <span class="feature-icon">✦</span>
-          <div><strong>Diagnóstico inteligente</strong><small>Interpreta pH, cloro y estado del agua.</small></div>
-        </article>
-        <article class="brand-feature">
-          <span class="feature-icon">⌁</span>
-          <div><strong>Dosificación precisa</strong><small>Calcula cuánto producto necesita tu piscina.</small></div>
-        </article>
-        <article class="brand-feature">
-          <span class="feature-icon">✓</span>
-          <div><strong>Plan de mantenimiento</strong><small>Organiza tareas y visitas de forma práctica.</small></div>
-        </article>
-        <article class="brand-feature">
-          <span class="feature-icon">◎</span>
-          <div><strong>Aprende y resuelve</strong><small>Guías, biblioteca, curso y soporte en un solo lugar.</small></div>
-        </article>
-      </div>
-
-      <a class="brand-cta" href="/dashboard/asistente/digital/registro/">
-        Probar AQUO
-        <span aria-hidden="true">→</span>
-      </a>
-    </div>
-
-    <div class="brand-footer">
-      <strong>AQUO 360</strong> · by JVAQUA
-    </div>
-  </section>
-
-  <section class="login-panel">
-    <div class="mobile-aquo-hero" aria-label="AQUO 360">
-      <div class="mobile-aquo-brand"><img class="aquo-official-logo aquo-official-logo-mobile" src="{% static 'dashboard/images/aquo360-logo-oficial.png' %}" alt="AQUO 360" loading="eager"></div>
-      <h1>Inicia sesión</h1>
-      <p>Accede a tu espacio, gestiona tus piscinas y usa el asistente inteligente AQUO.</p>
-      <div class="mobile-aquo-showcase" aria-label="Conoce a AQUO, tu asistente con inteligencia artificial">
-        <img src="{% static 'dashboard/images/aquo-personaje-completo.png' %}" alt="AQUO de cuerpo completo, asistente inteligente para piscinas" loading="eager">
-        <div class="mobile-aquo-showcase-copy"><span>✦ INTELIGENCIA ARTIFICIAL</span><strong>Hola, soy AQUO.</strong><small>Te ayudo a diagnosticar el agua, calcular dosis y cuidar tu piscina.</small></div>
-      </div>
-      <div class="mobile-feature-chips" aria-hidden="true">
-        <span>✦ Diagnóstico</span><span>⌁ Dosificación</span><span>✓ Plan inteligente</span>
-      </div>
-    </div>
-
-    <div class="aquo-guide-card aquo-guide-mobile">
-      <img src="{% static 'asistente_tecnico/characters/aquo-avatar-hq.webp' %}" alt="AQUO">
-      <div class="aquo-guide-bubble">
-        <strong>¿Tienes un problema con tu piscina?</strong>
-        <p>Yo te digo qué revisar, qué producto usar y cuánto aplicar.</p>
-        <div class="aquo-guide-tags"><span>Diagnosticar</span><span>Calcular</span><span>Resolver</span></div>
-      </div>
-    </div>
-
-    <div class="login-card">
-      <div class="form-brand" aria-label="AQUO 360"><img class="aquo-official-logo aquo-official-logo-form" src="{% static 'dashboard/images/aquo360-logo-oficial.png' %}" alt="AQUO 360" loading="eager"></div>
-      <p class="login-eyebrow"><span class="login-online-dot"></span> TU ESPACIO AQUO 360</p>
-      <h2>¡Bienvenido!</h2>
-      <p class="login-subtitle">Accede a tu espacio y gestiona tus piscinas con el poder de AQUO.</p>
-
+<section class="login-panel" aria-label="Acceso a tu cuenta">
+<div class="login-card">
+<div class="form-brand"><img src="{% static 'finanzas/img/jvaqua_logo.png' %}" alt="JVAQUA" width="192" height="192"></div>
+<h2>Inicia sesión</h2>
+<p class="login-subtitle">Accede al sistema integral de JVAQUA.</p>
       {% if messages %}
         {% for m in messages %}
           <div class="alert alert-{{ m.tags }} login-alert" role="alert">{{ m }}</div>
@@ -121,54 +36,32 @@
         <div class="mb-3">
           <label class="form-label" for="jvq-username">Correo o usuario</label>
           <div class="login-input">
-            <span class="field-icon"><i class="bi bi-person"></i></span>
-            <input id="jvq-username" class="form-control" name="username" placeholder="Tu correo o usuario" autocomplete="username" autocapitalize="none" required autofocus>
+            
+            <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg><input id="jvq-username" class="form-control" name="username" placeholder="Tu correo o usuario" autocomplete="username" autocapitalize="none" required>
           </div>
         </div>
 
         <div class="mb-4">
           <label class="form-label" for="jvq-password">Contraseña</label>
           <div class="login-input login-input-password">
-            <span class="field-icon"><i class="bi bi-shield-lock"></i></span>
-            <input id="jvq-password" class="form-control" type="password" name="password" placeholder="Tu contraseña" autocomplete="current-password" required>
+            
+            <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6c0 5 4 8 9 10 5-2 9-5 9-10V6z"/><circle cx="12" cy="11" r="1.5"/><path d="M12 12.5V16"/></svg><input id="jvq-password" class="form-control" type="password" name="password" placeholder="Tu contraseña" autocomplete="current-password" required>
             <button class="password-toggle" id="jvq-password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false">
-              <i class="bi bi-eye" aria-hidden="true"></i>
+              <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><span class="sr-only">Mostrar</span>
             </button>
           </div>
         </div>
 
         <button class="btn btn-primary w-100 login-submit" id="jvq-login-submit" type="submit">
-          <span class="login-submit-label"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Ingresar a mi cuenta</span>
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h10v16H10M3 12h12m-5-5 5 5-5 5"/></svg><span class="login-submit-label">Ingresar a mi cuenta</span>
           <span class="spinner-border spinner-border-sm d-none" aria-hidden="true"></span>
         </button>
       </form>
 
-      <div class="login-register">
-        <div>
-          <span>¿Aún no usas AQUO?</span>
-          <small>Crea tu cuenta y empieza a cuidar tu piscina de forma inteligente.</small>
-        </div>
-        <a href="/dashboard/asistente/digital/registro/">Crear cuenta <span aria-hidden="true">→</span></a>
-      </div>
 
-      <div class="security-row" aria-label="Beneficios de AQUO">
-        <div class="security-item"><span><i class="bi bi-shield-check" aria-hidden="true"></i></span>Seguro y privado</div>
-        <div class="security-item"><span><i class="bi bi-arrow-repeat" aria-hidden="true"></i></span>Siempre disponible</div>
-        <div class="security-item"><span><i class="bi bi-phone" aria-hidden="true"></i></span>Desde cualquier dispositivo</div>
-      </div>
+<div class="role-row"><span>Administración</span><span>Trabajadores</span><span>Portal de clientes</span></div><div class="security-row"><div><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6c0 5 4 8 9 10 5-2 9-5 9-10V6zM8 12l3 3 5-6"/></svg><span>Seguro y privado</span></div><div><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7a9 9 0 0 0-15-1L2 10m0-6v6h6M4 17a9 9 0 0 0 15 1l3-4m0 6v-6h-6"/></svg><span>Siempre disponible</span></div><div><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><span>Desde cualquier dispositivo</span></div></div>
 
-      <div class="login-meta"><span>AQUO 360</span><i></i><span>by JVAQUA</span></div>
-    </div>
-
-    <section class="mobile-quick-features" aria-label="Herramientas de AQUO">
-      <div class="quick-feature qf-blue"><span>✦</span><div><strong>Diagnóstico</strong><small>Analiza el agua</small></div></div>
-      <div class="quick-feature qf-teal"><span>⌁</span><div><strong>Dosificación</strong><small>Calcula tratamientos</small></div></div>
-      <div class="quick-feature qf-purple"><span>✓</span><div><strong>Plan inteligente</strong><small>Organiza tus visitas</small></div></div>
-      <div class="quick-feature qf-orange"><span>◎</span><div><strong>Aprendizaje</strong><small>Guías y soluciones</small></div></div>
-      <a class="mobile-try-aquo" href="/dashboard/asistente/digital/registro/">Conoce lo que AQUO puede hacer <span aria-hidden="true">→</span></a>
-    </section>
-
-    <section class="install-banner" id="pwa-install-card" aria-label="Instalar AQUO 360">
+    <section class="install-banner" id="pwa-install-card" aria-label="Instalar JVAQUA">
       <div class="install-copy">
         <div class="install-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24">
@@ -178,8 +71,8 @@
           </svg>
         </div>
         <div>
-          <strong>Lleva AQUO 360 contigo</strong>
-          <small>Instálalo gratis en tu teléfono y entra con un solo toque.</small>
+          <strong>Lleva JVAQUA contigo</strong>
+          <small>Instala la aplicación en tu teléfono y entra con un solo toque.</small>
         </div>
       </div>
 
@@ -194,31 +87,11 @@
 
       <div class="install-help" id="pwa-install-help" hidden></div>
     </section>
-  </section>
 </div>
-
+</section>
+</main>
 <script>
 (function(){
-  // AQUO V3.4: consejos automáticos cada 3 segundos, sin interacción obligatoria.
-  const thought=document.getElementById('aquo-thought');
-  const thoughtMessage=document.getElementById('aquo-thought-message');
-  if(thought && thoughtMessage){
-    const tips=[
-      '¡Aprendamos juntos a cuidar tu piscina!',
-      'Te ayudo a calcular dosis y resolver problemas.',
-      'Organiza tus visitas y mantén el agua en equilibrio.',
-      '¡Soy tu aliado para una piscina impecable!',
-      'Descubre soluciones prácticas con AQUO 360.',
-      'Cuida tu piscina con mayor confianza.'
-    ];
-    let tipIndex=0;
-    const changeTip=()=>{
-      if(document.hidden || window.matchMedia('(max-width: 900px)').matches) return;
-      tipIndex=(tipIndex+1)%tips.length;
-      thoughtMessage.textContent=tips[tipIndex];
-    };
-    window.setInterval(changeTip,3000);
-  }
   const form=document.getElementById('jvq-login-form');
   const password=document.getElementById('jvq-password');
   const passwordToggle=document.getElementById('jvq-password-toggle');
@@ -232,11 +105,7 @@
       password.type=mostrar?'text':'password';
       passwordToggle.setAttribute('aria-pressed', mostrar?'true':'false');
       passwordToggle.setAttribute('aria-label', mostrar?'Ocultar contraseña':'Mostrar contraseña');
-      const icon=passwordToggle.querySelector('i');
-      if(icon){
-        icon.classList.toggle('bi-eye', !mostrar);
-        icon.classList.toggle('bi-eye-slash', mostrar);
-      }
+      passwordToggle.querySelector('span').textContent=mostrar?'Ocultar':'Mostrar';
       password.focus({preventScroll:true});
     });
   }
@@ -251,12 +120,16 @@
     });
   }
 
-  // Mantener el Service Worker oficial de AQUO 360 preparado desde la pantalla de acceso.
+  window.addEventListener('pageshow',()=>{
+    const b=document.getElementById('jvq-login-submit');
+    if(b){b.disabled=false;b.querySelector('.login-submit-label').textContent='Ingresar a mi cuenta';b.querySelector('.spinner-border').classList.add('d-none');}
+  });
+  // Conservar el Service Worker y su scope existente.
   if('serviceWorker' in navigator){
     window.addEventListener('load',()=>{
       navigator.serviceWorker
         .register('/dashboard/sw.js?v=20261025-click-01',{scope:'/dashboard/'})
-        .catch(e=>console.warn('[AQUO 360] Service Worker:',e));
+        .catch(e=>console.warn('[JVAQUA] Service Worker:',e));
     });
   }
 
@@ -276,7 +149,7 @@
   }
 
   // En navegador normal mostramos siempre la opción.
-  // Si el usuario YA abrió AQUO 360 como PWA instalada, la ocultamos.
+  // Si el usuario YA abrió JVAQUA como PWA instalada, la ocultamos.
   if(installCard) installCard.hidden=isInstalledPWA();
 
   window.addEventListener('beforeinstallprompt',(event)=>{
@@ -285,7 +158,7 @@
     if(installCard)installCard.hidden=false;
     if(installButton){
       installButton.classList.add('is-ready');
-      installButton.querySelector('span').textContent='Instalar AQUO 360';
+      installButton.querySelector('span').textContent='Instalar JVAQUA';
     }
   });
 
@@ -298,7 +171,7 @@
         const choice=await deferredPrompt.userChoice;
         deferredPrompt=null;
         if(choice && choice.outcome==='accepted'){
-          installButton.querySelector('span').textContent='AQUO 360 instalado';
+          installButton.querySelector('span').textContent='JVAQUA instalado';
           installButton.disabled=true;
         }
         return;
@@ -306,20 +179,20 @@
 
       if(isiOS){
         showHelp(
-          '<strong>En iPhone o iPad:</strong> abre AQUO 360 en <b>Safari</b>, toca <b>Compartir</b> y selecciona <b>Agregar a pantalla de inicio</b>.'
+          '<strong>En iPhone o iPad:</strong> abre JVAQUA en <b>Safari</b>, toca <b>Compartir</b> y selecciona <b>Agregar a pantalla de inicio</b>.'
         );
         return;
       }
 
       if(isAndroid){
         showHelp(
-          '<strong>En Android:</strong> si abriste AQUO desde WhatsApp u otra app, toca <b>⋮</b> y elige <b>Abrir en Chrome</b>. Luego en Chrome toca <b>⋮ → Instalar aplicación</b> o <b>Agregar a pantalla principal</b>.'
+          '<strong>En Android:</strong> si abriste JVAQUA desde WhatsApp u otra app, toca <b>⋮</b> y elige <b>Abrir en Chrome</b>. Luego en Chrome toca <b>⋮ → Instalar aplicación</b> o <b>Agregar a pantalla principal</b>.'
         );
         return;
       }
 
       showHelp(
-        '<strong>Para instalar AQUO 360:</strong> abre el menú de tu navegador y selecciona <b>Instalar aplicación</b> o <b>Agregar a pantalla principal</b>.'
+        '<strong>Para instalar JVAQUA:</strong> abre el menú de tu navegador y selecciona <b>Instalar aplicación</b> o <b>Agregar a pantalla principal</b>.'
       );
     });
   }
