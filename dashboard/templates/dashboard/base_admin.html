@@ -1618,10 +1618,18 @@ form[method="get"]{position:relative} form[method="get"] .form-label{font-weight
     }
 
     const notifToggle = document.getElementById("notifDropdown");
-    function refreshVisibleNotifications() {
-      if (document.hidden) return;
-      refreshNotifBadge();
-      if (notifToggle && notifToggle.getAttribute("aria-expanded") === "true") refreshNotifDropdown();
+    let periodicNotifPending = false;
+    let lastPeriodicNotif = -Infinity;
+    async function refreshVisibleNotifications() {
+      if (document.hidden || periodicNotifPending || performance.now() - lastPeriodicNotif < 5000) return;
+      periodicNotifPending = true;
+      lastPeriodicNotif = performance.now();
+      try {
+        await Promise.all([
+          refreshNotifBadge(),
+          notifToggle && notifToggle.getAttribute("aria-expanded") === "true" ? refreshNotifDropdown() : Promise.resolve()
+        ]);
+      } finally { periodicNotifPending = false; }
     }
     if (notifToggle) notifToggle.addEventListener("shown.bs.dropdown", refreshNotifDropdown);
     document.addEventListener("visibilitychange", refreshVisibleNotifications);
@@ -1645,7 +1653,8 @@ form[method="get"]{position:relative} form[method="get"] .form-label{font-weight
 (function(){
  const badge=document.getElementById('jv-admin-chat-badge');if(!badge)return;
  const endpoint="{% url 'soporte_admin_contadores' %}?lado=admin";
- async function refresh(){if(document.hidden)return;try{const r=await fetch(endpoint,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}});if(!r.ok)return;const d=await r.json();const n=Math.max(0,Number(d.total)||0);badge.textContent=n>99?'99+':String(n);badge.style.display=n?'inline-block':'none';badge.setAttribute('aria-label',n+' mensajes sin leer');}catch(e){}}
+ let pending=false,lastRefresh=-Infinity;
+ async function refresh(){if(document.hidden||pending||performance.now()-lastRefresh<5000)return;pending=true;lastRefresh=performance.now();try{const r=await fetch(endpoint,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}});if(!r.ok)return;const d=await r.json();const n=Math.max(0,Number(d.total)||0);badge.textContent=n>99?'99+':String(n);badge.style.display=n?'inline-block':'none';badge.setAttribute('aria-label',n+' mensajes sin leer');}catch(e){}finally{pending=false;}}
  refresh();setInterval(refresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 })();
 </script></body>
