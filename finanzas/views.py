@@ -34,7 +34,7 @@ from .sincronizacion import (
     sincronizar_contrato_activo,
 )
 from .alertas_financieras import generar_alertas_financieras
-from .facturacion_externa import sincronizar_avisos_facturacion
+from .facturacion_externa import sincronizar_avisos_facturacion, filtrar_avisos_alertables
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
@@ -409,7 +409,7 @@ def facturacion_pendiente_lista(request):
         .select_related("contrato", "contrato__cliente")
         .order_by("fecha_programada", "id")
     )
-    alertables = [a for a in pendientes if a.fecha_alerta <= hoy]
+    alertables = filtrar_avisos_alertables(pendientes, hoy=hoy)
     atrasadas = [a for a in pendientes if a.fecha_programada < hoy]
 
     return render(request, "finanzas/facturacion_pendiente.html", {

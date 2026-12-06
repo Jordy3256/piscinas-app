@@ -917,12 +917,13 @@
   </div>
 </div>
 
+<div class="d-flex flex-wrap gap-2 mb-3"><a href="{{ enlaces_estado_dia.programados }}" class="btn btn-outline-primary text-decoration-none {% if estado_dia == 'programados' %}active{% endif %}" aria-pressed="{% if estado_dia == 'programados' %}true{% else %}false{% endif %}"><span>Programados</span> <strong class="fs-5">{{ total_resumen_dia }}</strong></a><a href="{{ enlaces_estado_dia.realizado }}" class="btn btn-outline-success text-decoration-none {% if estado_dia == 'realizado' %}active{% endif %}" aria-pressed="{% if estado_dia == 'realizado' %}true{% else %}false{% endif %}"><span>Realizados</span> <strong class="fs-5">{{ realizados_resumen_dia }}</strong></a><a href="{{ enlaces_estado_dia.pendiente }}" class="btn btn-outline-warning text-decoration-none {% if estado_dia == 'pendiente' %}active{% endif %}" aria-pressed="{% if estado_dia == 'pendiente' %}true{% else %}false{% endif %}"><span>Pendientes</span> <strong class="fs-5">{{ pendientes_resumen_dia }}</strong></a></div>
 <div class="row g-2 mb-3 worker-summary">
   <div class="col-4">
     <div class="card shadow-sm">
       <div class="card-body py-3">
         <div class="text-muted small">Hoy</div>
-        <div class="fs-4 fw-bold">{{ mantenimientos_hoy|length }}</div>
+        <div class="fs-4 fw-bold">{{ total_resumen_dia }}</div>
       </div>
     </div>
   </div>
@@ -1068,16 +1069,16 @@
 
                 {% if bloque.items %}
                   {% for m in bloque.items %}
-                    <a href="/dashboard/mantenimientos/{{ m.id }}/" class="text-decoration-none">
+                    <a href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}" class="text-decoration-none">
                       <div class="agenda-item {% if m.estado == 'realizado' %}realizado{% elif m.estado == 'pendiente' and m.fecha < hoy %}atrasado{% else %}pendiente{% endif %}">
-                        <div class="agenda-item-title">{{ m.cliente }}</div>
+                        <div class="agenda-item-title">{{ m.cliente }}{% if m.es_orden %} · {{ m.tipo_actividad }}{% endif %}</div>
                         <div class="agenda-item-meta">{{ m.contrato }}</div>
 
                         <div class="d-flex gap-1 flex-wrap">
                           {% if m.estado == "realizado" %}
                             <span class="badge text-bg-success">Realizado</span>
                           {% else %}
-                            <span class="badge text-bg-warning">Pendiente</span>
+                            <span class="badge text-bg-warning">{% if m.es_orden %}{{ m.estado_actividad }}{% else %}Pendiente{% endif %}</span>
                           {% endif %}
 
                           {% if m.estado == "pendiente" and m.fecha < hoy %}
@@ -1277,7 +1278,7 @@
 {% if mantenimientos_atrasados %}
     <div class="vstack gap-2 mb-4">
       {% for m in mantenimientos_atrasados %}
-      <a class="text-decoration-none" href="/dashboard/mantenimientos/{{ m.id }}/">
+      <a class="text-decoration-none" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
         <div class="card shadow-sm card-tap worker-card border-danger">
           <div class="card-body">
             <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
@@ -1331,10 +1332,11 @@
   <span class="text-muted small">Toca para abrir</span>
 </div>
 
+<div id="listado-dia"></div>
 {% if mantenimientos_hoy %}
   <div class="vstack gap-2 mb-4">
     {% for m in mantenimientos_hoy %}
-    <a class="text-decoration-none" href="/dashboard/mantenimientos/{{ m.id }}/">
+    <a class="text-decoration-none" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
       <div class="card shadow-sm card-tap worker-card">
         <div class="card-body">
           <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
@@ -1397,7 +1399,7 @@
   {% if mantenimientos_proximos %}
     <div class="vstack gap-2">
       {% for m in mantenimientos_proximos %}
-      <a class="text-decoration-none js-worker-more-item" href="/dashboard/mantenimientos/{{ m.id }}/"{% if forloop.counter > 10 %} hidden{% endif %}>
+      <a class="text-decoration-none js-worker-more-item" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}"{% if forloop.counter > 10 %} hidden{% endif %}>
         <div class="card shadow-sm card-tap worker-card">
           <div class="card-body">
             <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">

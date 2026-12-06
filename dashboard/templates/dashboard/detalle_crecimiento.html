@@ -1,0 +1,15 @@
+{% extends "dashboard/base_admin.html" %}
+{% block title %}{% if tipo == "altas" %}Altas del mes{% else %}Contratos perdidos{% endif %} | JVAQUA{% endblock %}
+{% block top_title %}Detalle de crecimiento{% endblock %}
+{% block content %}
+<div class="container-fluid py-3">
+  <a class="btn btn-outline-secondary btn-sm mb-3" href="{% url 'dashboard' %}{% if ciudad %}?ciudad={{ ciudad.pk }}{% endif %}">← Volver al Dashboard</a>
+  <h2>{% if tipo == "altas" %}Altas del mes{% else %}Contratos perdidos{% endif %}</h2>
+  <p class="text-muted">{{ inicio|date:"d/m/Y" }} – {{ fin|date:"d/m/Y" }} · {{ ciudad.nombre|default:"Todas las ciudades" }}</p>
+  <div class="card mb-3"><div class="card-body"><strong>{{ total }} contratos</strong><div>{% if tipo == "bajas" %}Facturación mensual perdida{% else %}Valor mensual de las altas{% endif %}: ${{ total_mensual|floatformat:2 }}</div></div></div>
+  <div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Cliente / contrato</th><th>Ciudad</th><th>Fecha</th><th>Valor mensual</th><th>Estado actual</th>{% if tipo == "bajas" %}<th>Motivo</th>{% endif %}</tr></thead>
+    <tbody>{% for c in contratos %}<tr><td><a href="{% url 'contrato_detalle' c.pk %}">{{ c.cliente.nombre }} · #{{ c.pk }}</a></td><td>{% if c.ciudad_ref %}{{ c.ciudad_ref.nombre }}{% else %}{{ c.cliente.ciudad_ref.nombre|default:c.cliente.ciudad }}{% endif %}</td><td>{% if tipo == "altas" %}{{ c.fecha_inicio_original|date:"d/m/Y" }}{% else %}{{ c.fecha_baja|date:"d/m/Y" }}{% endif %}</td><td>${{ c.precio_mensual|floatformat:2 }}</td><td>{% if c.activo %}Activo{% else %}Inactivo{% endif %}</td>{% if tipo == "bajas" %}<td>{{ c.get_motivo_baja_display|default:"—" }}</td>{% endif %}</tr>{% empty %}<tr><td colspan="{% if tipo == 'bajas' %}6{% else %}5{% endif %}" class="text-center text-muted py-4">No hay contratos para este indicador y período.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+</div>
+{% endblock %}

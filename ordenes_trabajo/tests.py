@@ -27,26 +27,28 @@ class ArchivosOrdenTrabajoPrivadosTests(SimpleTestCase):
 
     def test_usuario_ajeno_no_descarga_foto(self):
         request = self.factory.get('/media/ordenes_trabajo/foto.jpg')
-        request.user = SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False)
+        request.user = SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False,
+                                 groups=SimpleNamespace(all=lambda: [SimpleNamespace(name="Trabajadores")]))
         orden = SimpleNamespace(trabajador_id=42)
         foto = SimpleNamespace(orden=orden, imagen=SimpleNamespace())
         with patch('ordenes_trabajo.views._es_admin', return_value=False), \
              patch('ordenes_trabajo.models.FotoOrdenTrabajo.objects') as fotos, \
              patch('trabajadores.models.Trabajador.objects') as trabajadores:
             fotos.select_related.return_value.filter.return_value.first.return_value = foto
-            trabajadores.filter.return_value.exists.return_value = False
+            trabajadores.filter.return_value.first.return_value = SimpleNamespace(pk=99)
             with self.assertRaises(Http404):
                 archivo_orden_trabajo_privado(request, 'foto.jpg')
 
     def test_usuario_ajeno_no_descarga_comprobante(self):
         request = self.factory.get('/media/ordenes_trabajo/comprobantes/recibo.pdf')
-        request.user = SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False)
+        request.user = SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False,
+                                 groups=SimpleNamespace(all=lambda: [SimpleNamespace(name="Trabajadores")]))
         orden = SimpleNamespace(trabajador_id=42, cobro_comprobante=SimpleNamespace())
         with patch('ordenes_trabajo.views._es_admin', return_value=False), \
              patch('ordenes_trabajo.models.OrdenTrabajo.objects') as ordenes, \
              patch('trabajadores.models.Trabajador.objects') as trabajadores:
             ordenes.filter.return_value.first.return_value = orden
-            trabajadores.filter.return_value.exists.return_value = False
+            trabajadores.filter.return_value.first.return_value = SimpleNamespace(pk=99)
             with self.assertRaises(Http404):
                 archivo_orden_trabajo_privado(request, 'comprobantes/recibo.pdf')
 
@@ -55,7 +57,8 @@ class ArchivosOrdenTrabajoAutorizadosTests(SimpleTestCase):
 
     def setUp(self):
         self.factory = RequestFactory()
-        self.usuario = SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False)
+        self.usuario = SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False,
+                                 groups=SimpleNamespace(all=lambda: [SimpleNamespace(name="Trabajadores")]))
 
     def _descargar(self, path, admin=False, asignado=False):
         from io import BytesIO
@@ -69,8 +72,10 @@ class ArchivosOrdenTrabajoAutorizadosTests(SimpleTestCase):
              patch('trabajadores.models.Trabajador.objects') as trabajadores:
             fotos.select_related.return_value.filter.return_value.first.return_value = SimpleNamespace(orden=orden, imagen=archivo)
             ordenes.filter.return_value.first.return_value = SimpleNamespace(trabajador_id=42, cobro_comprobante=archivo)
-            trabajadores.filter.return_value.exists.return_value = asignado
+            trabajadores.filter.return_value.first.return_value = SimpleNamespace(pk=42) if asignado else None
             respuesta = archivo_orden_trabajo_privado(request, path)
+            if not admin:
+                trabajadores.filter.assert_called_once_with(user=request.user, activo=True)
             self.assertEqual(respuesta.status_code, 200)
             self.assertEqual(b''.join(respuesta.streaming_content), b'archivo de prueba')
             self.assertIn('no-store', respuesta['Cache-Control'])

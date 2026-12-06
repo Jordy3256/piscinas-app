@@ -6,6 +6,8 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from django.utils import timezone
+from django.urls import reverse
+from .facturacion_externa import avisos_que_deben_alertar
 
 from dashboard.models import Notificacion
 
@@ -17,7 +19,8 @@ TIPOS_FINANCIEROS = {
     "cobro_hoy",
     "cobro_vencido",
     "cobro_proximo",
-    "factura_emitir",
+    "factura_emitir",  # legado: retirar alertas obsoletas
+    "factura_realizar",
     "nomina_pagar",
 }
 
@@ -67,10 +70,12 @@ def _crear_para_admins(*, usuarios, tipo, referencia_id, titulo, mensaje, url, e
             logger.exception("No fue posible enviar las alertas financieras push.")
 
 
-def generar_alertas_financieras(*, enviar_push=False):
+def generar_alertas_financieras(*, enviar_push=False, avisos_facturacion=None):
     """Crea alertas financieras pendientes y elimina las que ya fueron resueltas."""
     hoy = timezone.localdate()
     manana = hoy + timedelta(days=1)
+    if avisos_facturacion is None:
+        avisos_facturacion = avisos_que_deben_alertar(hoy=hoy)
 
     facturas = (
         Factura.objects.exclude(estado=Factura.ESTADO_ANULADA)
@@ -129,23 +134,16 @@ def generar_alertas_financieras(*, enviar_push=False):
                 enviar_push=enviar_push,
             )
 
-        if (
-            factura.requiere_factura
-            and not factura.factura_enviada
-            and factura.fecha_facturacion_programada
-            and factura.fecha_facturacion_programada <= hoy
-        ):
-            tipo = "factura_emitir"
-            activas.add((tipo, factura.pk))
-            _crear_para_admins(
-                usuarios=usuarios,
-                tipo=tipo,
-                referencia_id=factura.pk,
-                titulo="📄 Factura pendiente de emitir/enviar",
-                mensaje=f"{factura.cliente}: periodo {factura.periodo_label}.",
-                url=url,
-                enviar_push=enviar_push,
-            )
+    for aviso in avisos_facturacion:
+        tipo = "factura_realizar"
+        activas.add((tipo, aviso.pk))
+        _crear_para_admins(
+            usuarios=usuarios, tipo=tipo, referencia_id=aviso.pk,
+            titulo="📄 Factura pendiente de emitir",
+            mensaje=f"{aviso.cliente}: {aviso.periodo_label}.",
+            url=reverse("finanzas_facturacion_pendiente"),
+            enviar_push=enviar_push,
+        )
 
     for obligacion in obligaciones:
         if obligacion.fecha_pago_programada > hoy:

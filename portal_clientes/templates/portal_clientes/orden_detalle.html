@@ -1,0 +1,9 @@
+{% extends 'portal_clientes/base.html' %}
+{% block content %}
+<a href="{% url 'portal_clientes:mantenimientos' %}">← Historial de servicio</a>
+<h2>{{ orden.tipo.nombre }}</h2>
+<p class="muted">{{ orden.codigo }} · {{ orden.fecha|date:'d/m/Y' }}</p>
+<span class="status-tag status-realizado">Trabajo realizado</span>
+<h3 class="section-head">Evidencias fotográficas</h3>
+<div class="grid">{% for foto in fotos %}<article class="card"><a href="{% url 'portal_clientes:foto_orden' orden.pk foto.pk %}"><img loading="lazy" decoding="async" style="width:100%;height:auto;border-radius:12px" src="{% url 'portal_clientes:foto_orden' orden.pk foto.pk %}" alt="Evidencia del trabajo"></a><p>{{ foto.get_tipo_display }}</p></article>{% empty %}<p class="muted">No hay fotografías registradas.</p>{% endfor %}</div>
+{% endblock %}

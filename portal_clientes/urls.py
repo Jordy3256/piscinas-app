@@ -22,3 +22,5 @@ urlpatterns += [
 urlpatterns += [path('notificaciones/general/<int:pk>/abrir/',notificaciones.abrir_general,name='notificacion_general_abrir')]
 
 urlpatterns += [path('notificaciones/<str:origen>/<int:pk>/eliminar/', notificaciones.eliminar, name='notificacion_eliminar'), path('notificaciones/eliminar-todas/', notificaciones.eliminar_todas, name='notificaciones_eliminar_todas')]
+
+urlpatterns += [path('ordenes/<int:pk>/', views.orden_detalle, name='orden_detalle'), path('ordenes/<int:pk>/fotos/<int:foto_id>/', views.foto_orden, name='foto_orden')]

@@ -1,4 +1,7 @@
 from urllib.parse import quote
+from uuid import UUID, uuid4
+from inventario.models import InventarioTrabajador, InventarioContrato, MovimientoInventario
+from inventario.services import convertir_a_base, consumir_trabajador, consumir_contrato
 import logging
 
 logger = logging.getLogger(__name__)
@@ -6,7 +9,7 @@ logger = logging.getLogger(__name__)
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from decimal import Decimal, InvalidOperation
 from django.contrib.auth import get_user_model
 from django.shortcuts import get_object_or_404, redirect, render
@@ -19,6 +22,8 @@ from dashboard.models import ActividadSistema, Notificacion
 from trabajadores.models import Trabajador
 
 from .forms import OrdenTrabajoForm
+from django import forms
+from .registro_piscina import campos_piscina, leer_piscina
 from .models import FotoOrdenTrabajo, OrdenTrabajo, TipoOrdenTrabajo
 
 
@@ -49,6 +54,12 @@ def _es_trabajador(user):
         return False
     grupos = {g.name.strip().lower() for g in user.groups.all()}
     return "trabajadores" in grupos or "trabajador" in grupos
+
+
+def _tecnico_autorizado(user):
+    if not _es_trabajador(user):
+        return None
+    return Trabajador.objects.filter(user=user, activo=True).first()
 
 
 def _normalizar_whatsapp(telefono):
@@ -130,14 +141,17 @@ def orden_list_view(request):
         qs = qs.filter(estado=estado)
     if q:
         qs = qs.filter(Q(nombre_contacto__icontains=q) | Q(titulo__icontains=q) | Q(telefono__icontains=q) | Q(direccion__icontains=q))
+    indicadores = OrdenTrabajo.objects.aggregate(
+        pendientes=Count("pk", filter=Q(estado="pendiente")),
+        hoy_count=Count("pk", filter=Q(fecha=hoy) & ~Q(estado="cancelada")),
+        completadas_mes=Count("pk", filter=Q(estado="completada", fecha__year=hoy.year, fecha__month=hoy.month)),
+    )
     return render(request, "ordenes_trabajo/orden_list.html", {
         "ordenes": qs.order_by("fecha", "hora", "id")[:250],
         "estado": estado,
         "q": q,
         "hoy": hoy,
-        "pendientes": OrdenTrabajo.objects.filter(estado="pendiente").count(),
-        "hoy_count": OrdenTrabajo.objects.filter(fecha=hoy).exclude(estado="cancelada").count(),
-        "completadas_mes": OrdenTrabajo.objects.filter(estado="completada", fecha__year=hoy.year, fecha__month=hoy.month).count(),
+        **indicadores,
     })
 
 
@@ -183,14 +197,16 @@ def orden_crear_view(request, contrato_id=None):
 
 @login_required
 @require_http_methods(["GET", "POST"])
+@transaction.atomic
 def orden_editar_view(request, pk):
     if not _es_admin(request.user):
         return render(request, "dashboard/no_autorizado.html", status=403)
-    orden = get_object_or_404(OrdenTrabajo, pk=pk)
+    qs = OrdenTrabajo.objects.select_for_update() if request.method == "POST" else OrdenTrabajo.objects.all()
+    orden = get_object_or_404(qs, pk=pk)
     if request.method == "POST":
+        trabajador_anterior_id = orden.trabajador_id
         form = OrdenTrabajoForm(request.POST, instance=orden)
         if form.is_valid():
-            trabajador_anterior_id = orden.trabajador_id
             orden = form.save(commit=False)
             if orden.contrato_id:
                 orden.sincronizar_desde_contrato()
@@ -222,15 +238,15 @@ def orden_detalle_view(request, pk):
     admin = _es_admin(request.user)
     trabajador = None
     if not admin:
-        if not _es_trabajador(request.user):
-            return render(request, "dashboard/no_autorizado.html", status=403)
-        try:
-            trabajador = request.user.trabajador
-        except Exception:
-            return render(request, "dashboard/no_autorizado.html", status=403)
-        if orden.trabajador_id != trabajador.id:
+        trabajador = _tecnico_autorizado(request.user)
+        if not trabajador or orden.trabajador_id != trabajador.id:
             return render(request, "dashboard/no_autorizado.html", status=403)
 
+    opciones = []
+    editable = orden.es_servicio_piscina and orden.estado in {"pendiente", "en_proceso"} and not orden.pendiente_revision
+    if editable:
+        opciones = [("trabajador", i) for i in _stocks_orden(orden, "trabajador")]
+        opciones += [("contrato", i) for i in _stocks_orden(orden, "contrato")]
     telefono = _normalizar_whatsapp(orden.telefono)
     nombre_tecnico = (request.user.get_full_name() or request.user.username).strip()
     texto = f"Hola, buenos días. Soy {nombre_tecnico}, técnico de JVAQUA. Me encuentro aquí en su domicilio para realizar el trabajo programado."
@@ -240,20 +256,23 @@ def orden_detalle_view(request, pk):
         "es_admin": admin,
         "base_template": "dashboard/base_admin.html" if admin else "dashboard/base_trabajador.html",
         "whatsapp_url": whatsapp_url,
+        "campos_piscina": campos_piscina(orden),
+        "consumos": orden.consumos_inventario.select_related("insumo", "reversion_consumo", "revierte_consumo"),
+        "opciones_consumo": opciones,
+        "clave_consumo": str(uuid4()),
+        "consumo_editable": editable,
     })
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def orden_iniciar_view(request, pk):
-    orden = get_object_or_404(OrdenTrabajo, pk=pk)
-    try:
-        trabajador = request.user.trabajador
-    except Exception:
-        trabajador = None
+    orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), pk=pk)
+    trabajador = _tecnico_autorizado(request.user)
     if not trabajador or orden.trabajador_id != trabajador.id:
         return render(request, "dashboard/no_autorizado.html", status=403)
-    if orden.estado == "pendiente":
+    if orden.estado == "pendiente" and not orden.pendiente_revision:
         orden.estado = "en_proceso"
         orden.iniciada_en = timezone.now()
         orden.save(update_fields=["estado", "iniciada_en", "actualizada_en"])
@@ -281,12 +300,10 @@ def _avisar_administracion(orden, titulo, mensaje):
 
 @login_required
 @require_POST
+@transaction.atomic
 def orden_guardar_trabajador_view(request, pk):
-    orden = get_object_or_404(OrdenTrabajo, pk=pk)
-    try:
-        trabajador = request.user.trabajador
-    except Exception:
-        trabajador = None
+    orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), pk=pk)
+    trabajador = _tecnico_autorizado(request.user)
     if not trabajador or orden.trabajador_id != trabajador.id:
         return render(request, "dashboard/no_autorizado.html", status=403)
     if orden.estado in {"completada", "cancelada", "no_completada"} or orden.pendiente_revision:
@@ -298,34 +315,35 @@ def orden_guardar_trabajador_view(request, pk):
     if finalizar and resultado not in {"realizado", "no_realizado"}:
         messages.error(request, "Indica si el trabajo fue realizado o no completado.")
         return redirect("ordenes_trabajo:detalle", pk=pk)
-    try:
-        monto_texto = (request.POST.get("cobro_reportado") or "").strip().replace(",", ".")
-        monto = Decimal(monto_texto) if monto_texto else None
-        if monto is not None and (not monto.is_finite() or monto < 0):
-            raise InvalidOperation
-        if monto is not None and monto.as_tuple().exponent < -2:
-            raise InvalidOperation
-        if monto is not None and monto >= Decimal("100000000"):
-            raise InvalidOperation
-    except (InvalidOperation, ValueError):
-        messages.error(request, "El valor cobrado debe ser un importe válido no negativo con máximo dos decimales.")
-        return redirect("ordenes_trabajo:detalle", pk=pk)
-    imagenes = request.FILES.getlist("fotos")
-    imagenes += [request.FILES[k] for k in ("foto_antes", "foto_durante", "foto_despues") if k in request.FILES]
-    if any(not f.content_type.startswith("image/") or f.size > 12 * 1024 * 1024 for f in imagenes):
-        messages.error(request, "Cada fotografía debe ser una imagen de máximo 12 MB.")
-        return redirect("ordenes_trabajo:detalle", pk=pk)
+    imagenes = [("otro", f) for f in request.FILES.getlist("fotos")]
+    for tipo in ("antes", "durante", "despues", "medicion"):
+        archivo = request.FILES.get("foto_" + tipo)
+        if archivo:
+            imagenes.append((tipo, archivo))
+    for tipo, archivo in imagenes:
+        if archivo.size > 12 * 1024 * 1024:
+            messages.error(request, "Cada fotografía debe pesar máximo 12 MB.")
+            return redirect("ordenes_trabajo:detalle", pk=pk)
+        try:
+            forms.ImageField().clean(archivo)
+            archivo.seek(0)
+        except forms.ValidationError:
+            messages.error(request, "La fotografía no es una imagen válida.")
+            return redirect("ordenes_trabajo:detalle", pk=pk)
+    if orden.es_servicio_piscina:
+        tipos = set(orden.fotos.values_list("tipo", flat=True)) | {tipo for tipo, _ in imagenes}
+        if finalizar and resultado == "realizado" and not {"antes", "despues", "medicion"}.issubset(tipos):
+            messages.error(request, "Adjunta las tres evidencias: antes, después y medición de pH y cloro.")
+            return redirect("ordenes_trabajo:detalle", pk=pk)
+        try:
+            orden.datos_piscina = leer_piscina(request.POST)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+            return redirect("ordenes_trabajo:detalle", pk=pk)
     with transaction.atomic():
         orden.reporte_trabajador = (request.POST.get("reporte_trabajador") or "").strip()
-        orden.cobro_reportado = monto
-        orden.cobro_metodo = (request.POST.get("cobro_metodo") or "")[:30] if monto and monto > 0 else ""
-        orden.cobro_observacion = (request.POST.get("cobro_observacion") or "").strip()
-        if request.FILES.get("cobro_comprobante"):
-            comprobante = request.FILES["cobro_comprobante"]
-            if comprobante.size > 12 * 1024 * 1024:
-                messages.error(request, "El comprobante no puede superar 12 MB.")
-                return redirect("ordenes_trabajo:detalle", pk=pk)
-            orden.cobro_comprobante = comprobante
+        if "nota_informativa" in request.POST:
+            orden.nota_informativa = request.POST["nota_informativa"].strip()
         if finalizar:
             orden.resultado_reportado = resultado
             orden.pendiente_revision = True
@@ -336,8 +354,8 @@ def orden_guardar_trabajador_view(request, pk):
             orden.estado = "en_proceso"
             orden.iniciada_en = timezone.now()
         orden.save()
-        for imagen in imagenes:
-            FotoOrdenTrabajo.objects.create(orden=orden, imagen=imagen, tipo="otro")
+        for tipo, imagen in imagenes:
+            FotoOrdenTrabajo.objects.create(orden=orden, imagen=imagen, tipo=tipo)
         if finalizar:
             _avisar_administracion(orden, "Orden pendiente de revisión", f"{orden.codigo}: el técnico reportó {'trabajo realizado' if resultado == 'realizado' else 'trabajo no completado'}.")
     _registrar(request.user, "Orden reportada" if finalizar else "Avance de orden", f"{orden.codigo}: {orden.nombre_contacto}.", f"/dashboard/ordenes/{pk}/")
@@ -369,19 +387,8 @@ def orden_revisar_view(request, pk):
         if accion != "aprobar":
             messages.error(request, "Acción no reconocida.")
             return redirect("ordenes_trabajo:detalle", pk=pk)
-        if orden.resultado_reportado == "realizado" and orden.es_facturable:
-            try:
-                cobro = Decimal((request.POST.get("cobro_confirmado") or "0").replace(",", "."))
-                if not cobro.is_finite() or cobro < 0 or cobro > orden.valor_cliente or cobro.as_tuple().exponent < -2:
-                    raise InvalidOperation
-            except (InvalidOperation, ValueError):
-                messages.error(request, "Introduce un cobro verificado válido, entre $0 y el valor de la orden.")
-                return redirect("ordenes_trabajo:detalle", pk=pk)
-            orden.cobro_confirmado = cobro
-            orden.cobro_confirmado_metodo = (request.POST.get("cobro_confirmado_metodo") or "")[:30]
-            orden.cobro_verificado = True
-            orden.cobro_confirmado_en = timezone.now()
-            orden.cobro_confirmado_por = request.user
+        if "nota_informativa" in request.POST:
+            orden.nota_informativa = request.POST["nota_informativa"].strip()
         orden.pendiente_revision = False
         orden.revisado_por = request.user
         orden.revision_admin_en = timezone.now()
@@ -389,17 +396,18 @@ def orden_revisar_view(request, pk):
         orden.estado = "completada" if orden.resultado_reportado == "realizado" else "no_completada"
         orden.save()
     _registrar(request.user, "Orden revisada", f"Administración cerró {orden.codigo}.", f"/dashboard/ordenes/{pk}/")
-    messages.success(request, "Orden revisada y cerrada. El cobro confirmado queda registrado en la orden; todavía no se contabiliza automáticamente en Finanzas.")
+    messages.success(request, "Orden revisada y cerrada correctamente.")
     return redirect("ordenes_trabajo:detalle", pk=pk)
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def orden_cancelar_view(request, pk):
     if not _es_admin(request.user):
         return render(request, "dashboard/no_autorizado.html", status=403)
-    orden = get_object_or_404(OrdenTrabajo, pk=pk)
-    if orden.estado not in {"completada", "no_completada"} and not orden.pendiente_revision:
+    orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), pk=pk)
+    if orden.estado in {"pendiente", "en_proceso"} and not orden.pendiente_revision:
         orden.estado = "cancelada"
         orden.save(update_fields=["estado", "actualizada_en"])
         _registrar(request.user, "Orden cancelada", f"Se canceló {orden.codigo}.", f"/dashboard/ordenes/{orden.pk}/")
@@ -409,11 +417,8 @@ def orden_cancelar_view(request, pk):
 
 @login_required
 def mis_ordenes_view(request):
-    if not _es_trabajador(request.user):
-        return render(request, "dashboard/no_autorizado.html", status=403)
-    try:
-        trabajador = request.user.trabajador
-    except Exception:
+    trabajador = _tecnico_autorizado(request.user)
+    if not trabajador:
         return render(request, "dashboard/no_autorizado.html", status=403)
     hoy = timezone.localdate()
     qs = OrdenTrabajo.objects.filter(trabajador=trabajador).select_related("tipo", "cliente", "contrato")
@@ -423,3 +428,80 @@ def mis_ordenes_view(request):
         "atrasadas": qs.filter(fecha__lt=hoy, estado__in=["pendiente", "en_proceso"]).order_by("fecha", "hora")[:30],
         "proximas": qs.filter(fecha__gt=hoy, estado__in=["pendiente", "en_proceso"]).order_by("fecha", "hora")[:30],
     })
+
+
+def _stocks_orden(orden, origen):
+    filtros = dict(insumo__activo=True, insumo__puede_mantenimiento=True,
+                   insumo__controla_inventario=True, insumo__categoria="quimicos")
+    if origen == "trabajador":
+        return InventarioTrabajador.objects.filter(trabajador_id=orden.trabajador_id, **filtros).select_related("insumo")
+    if (orden.contrato_id and orden.contrato.quimicos_proveedor == "jvaqua"
+            and orden.contrato.quimicos_almacenamiento == "contrato"
+            and orden.contrato.tecnico_designado_id == orden.trabajador_id):
+        return InventarioContrato.objects.filter(contrato_id=orden.contrato_id, **filtros).select_related("insumo")
+    return InventarioContrato.objects.none()
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def orden_consumir_view(request, pk):
+    orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), pk=pk)
+    tecnico = _tecnico_autorizado(request.user)
+    if not (_es_admin(request.user) or (tecnico and tecnico.pk == orden.trabajador_id)):
+        return render(request, "dashboard/no_autorizado.html", status=403)
+    try:
+        clave = UUID(request.POST.get("clave", ""))
+        if MovimientoInventario.objects.filter(clave_orden=clave, orden_trabajo=orden).exists():
+            return redirect("ordenes_trabajo:detalle", pk=pk)
+        if not orden.es_servicio_piscina or orden.estado not in {"pendiente", "en_proceso"} or orden.pendiente_revision:
+            raise ValueError("La orden no admite nuevos consumos.")
+        origen, identificador = request.POST.get("producto", "").split(":", 1)
+        if origen not in {"trabajador", "contrato"}:
+            raise ValueError("Origen inválido.")
+        stock = _stocks_orden(orden, origen).filter(pk=int(identificador)).first()
+        if stock is None:
+            raise ValueError("Producto no disponible para esta orden.")
+        cantidad = Decimal(request.POST.get("cantidad", "").replace(",", "."))
+        if not cantidad.is_finite() or cantidad <= 0 or cantidad > Decimal("999999999"):
+            raise ValueError("Cantidad inválida.")
+        base = convertir_a_base(stock.insumo, cantidad, request.POST.get("unidad", "base"))
+        if base <= 0 or base > Decimal("999999999.999"):
+            raise ValueError("Cantidad fuera del rango permitido.")
+        with transaction.atomic():
+            datos = dict(insumo=stock.insumo, trabajador=orden.trabajador, cantidad_base=base,
+                         mantenimiento=None, usuario=request.user, observacion=f"Consumo en {orden.codigo}")
+            if origen == "contrato":
+                movimiento = consumir_contrato(contrato=orden.contrato, **datos)
+            else:
+                movimiento = consumir_trabajador(**datos)
+            movimiento.orden_trabajo = orden
+            movimiento.clave_orden = clave
+            movimiento.save(update_fields=["orden_trabajo", "clave_orden"])
+        messages.success(request, "Consumo registrado correctamente.")
+    except (ValueError, InvalidOperation, InventarioTrabajador.DoesNotExist, InventarioContrato.DoesNotExist):
+        messages.error(request, "No se pudo registrar el consumo. Comprueba producto, unidad, cantidad y existencias.")
+    return redirect("ordenes_trabajo:detalle", pk=pk)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def orden_revertir_consumo_view(request, pk, movimiento_id):
+    if not _es_admin(request.user):
+        return render(request, "dashboard/no_autorizado.html", status=403)
+    orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), pk=pk)
+    original = get_object_or_404(MovimientoInventario.objects.select_for_update(), pk=movimiento_id, orden_trabajo=orden, tipo__in=["mantenimiento", "consumo_contrato"], revierte_consumo__isnull=True)
+    motivo = request.POST.get("motivo", "").strip()
+    if not motivo or len(motivo) > 255:
+        messages.error(request, "Indica un motivo de hasta 255 caracteres.")
+    elif MovimientoInventario.objects.filter(revierte_consumo=original).exists():
+        messages.warning(request, "Este consumo ya fue revertido.")
+    else:
+        from inventario.services import revertir_consumo_orden
+        try:
+            revertir_consumo_orden(original=original, usuario=request.user, motivo=motivo)
+            messages.success(request, "Consumo revertido correctamente.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+    return redirect("ordenes_trabajo:detalle", pk=pk)

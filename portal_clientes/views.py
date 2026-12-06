@@ -14,6 +14,8 @@ from django.views.decorators.http import require_http_methods
 from clientes.models import Cliente
 from contratos.models import Contrato
 from .models import AccesoCliente
+from ordenes_trabajo.models import OrdenTrabajo, FotoOrdenTrabajo
+from django.urls import reverse
 
 MENSAJE = 'No se pudo completar la solicitud. Compruebe los datos o contacte con JVAQUA.'
 
@@ -119,7 +121,12 @@ def mantenimientos(request):
         {'fecha': fecha.isoformat(), 'estado': estado, 'id': pk}
         for pk, fecha, estado in registros.values_list('pk', 'fecha', 'estado')[:1500]
     ]
+    ordenes = _ordenes_cliente(acceso).filter(estado='completada', fecha__lte=timezone.localdate(), pendiente_revision=False).select_related('tipo').order_by('-fecha', '-pk')
+    ordenes_pagina = Paginator(ordenes, 20).get_page(request.GET.get('ordenes_pagina'))
+    calendario.extend({'fecha': o.fecha.isoformat(), 'estado': 'realizado', 'etiqueta': o.tipo.nombre, 'url': reverse('portal_clientes:orden_detalle', args=[o.pk])} for o in ordenes[:1500])
+    calendario.sort(key=lambda item: item['fecha'], reverse=True)
     return render(request, 'portal_clientes/mantenimientos.html', {
+        'ordenes_pagina': ordenes_pagina,
         'cliente': acceso.cliente, 'pagina': pagina, 'calendario': calendario,
     })
 
@@ -160,7 +167,12 @@ def proximas_visitas(request):
         {'fecha': fecha.isoformat(), 'estado': 'pendiente'}
         for fecha in visitas.values_list('fecha', flat=True)[:1500]
     ]
+    ordenes = _ordenes_cliente(acceso).filter(estado__in=['pendiente', 'en_proceso'], fecha__gte=timezone.localdate()).select_related('tipo').order_by('fecha', 'pk')
+    ordenes_pagina = Paginator(ordenes, 20).get_page(request.GET.get('ordenes_pagina'))
+    calendario.extend({'fecha': o.fecha.isoformat(), 'estado': 'pendiente', 'etiqueta': o.tipo.nombre} for o in ordenes[:1500])
+    calendario.sort(key=lambda item: item['fecha'])
     return render(request, 'portal_clientes/proximas_visitas.html', {
+        'ordenes_pagina': ordenes_pagina,
         'cliente': acceso.cliente, 'pagina': pagina, 'calendario': calendario,
     })
 
@@ -274,3 +286,46 @@ def mi_contrato(request, pk):
         'cliente': acceso.cliente, 'contrato': contrato, 'periodo_actual': periodo_actual,
         'proximo_periodo': proximo_periodo, 'proxima_factura': proxima_factura,
     })
+
+
+def _ordenes_cliente(acceso):
+    # Una orden puntual requiere vínculo explícito al cliente; si existe
+    # contrato, ambos vínculos deben coincidir.
+    return OrdenTrabajo.objects.filter(cliente_id=acceso.cliente_id).filter(
+        Q(contrato__isnull=True) | Q(contrato__cliente_id=acceso.cliente_id)
+    )
+
+
+@never_cache
+@login_required(login_url='/portal/ingresar/')
+def orden_detalle(request, pk):
+    acceso = _acceso_vigente(request)
+    if not acceso:
+        raise Http404
+    orden = get_object_or_404(_ordenes_cliente(acceso).select_related('tipo'),
+        pk=pk, estado='completada', fecha__lte=timezone.localdate(), pendiente_revision=False)
+    return render(request, 'portal_clientes/orden_detalle.html', {
+        'cliente': acceso.cliente, 'orden': orden, 'fotos': orden.fotos.all(),
+    })
+
+
+@never_cache
+@login_required(login_url='/portal/ingresar/')
+def foto_orden(request, pk, foto_id):
+    acceso = _acceso_vigente(request)
+    if not acceso:
+        raise Http404
+    foto = get_object_or_404(FotoOrdenTrabajo.objects.filter(
+        orden__in=_ordenes_cliente(acceso).filter(estado='completada',
+            fecha__lte=timezone.localdate(), pendiente_revision=False)), pk=foto_id, orden_id=pk)
+    if not foto.imagen or not foto.imagen.name:
+        raise Http404
+    try:
+        archivo = foto.imagen.open('rb')
+    except (OSError, IOError, ValueError):
+        raise Http404
+    respuesta = FileResponse(archivo, content_type='image/jpeg')
+    respuesta['Content-Disposition'] = 'inline'
+    respuesta['X-Content-Type-Options'] = 'nosniff'
+    respuesta['Cache-Control'] = 'private, no-store, max-age=0'
+    return respuesta

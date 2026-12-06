@@ -167,13 +167,23 @@ def sincronizar_avisos_facturacion(*, hoy=None, meses_atras=4, meses_adelante=3)
     }
 
 
+def filtrar_avisos_alertables(avisos, *, hoy):
+    return [aviso for aviso in avisos if aviso.estado == AvisoFacturacion.ESTADO_PENDIENTE and aviso.fecha_alerta <= hoy]
+
+
 def avisos_que_deben_alertar(*, hoy=None):
     hoy = hoy or timezone.localdate()
     sincronizar_avisos_facturacion(hoy=hoy)
+    return avisos_materializados_alertables(hoy=hoy)
+
+
+def avisos_materializados_alertables(*, hoy=None):
+    """Consultar avisos existentes sin volver a sincronizar contratos."""
+    hoy = hoy or timezone.localdate()
     avisos = (
         AvisoFacturacion.objects
         .filter(estado=AvisoFacturacion.ESTADO_PENDIENTE)
         .select_related("contrato", "contrato__cliente")
         .order_by("fecha_programada", "id")
     )
-    return [aviso for aviso in avisos if aviso.fecha_alerta <= hoy]
+    return filtrar_avisos_alertables(avisos, hoy=hoy)

@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from mantenimientos.models import Mantenimiento
+from ordenes_trabajo.models import OrdenTrabajo
 from trabajadores.models import Trabajador
 from .models import Notificacion
 
@@ -54,6 +55,15 @@ def enviar_resumenes(hora, *, dry_run=False, fecha=None):
         for t in m.trabajadores.all():
             if t.activo and t.user.is_active:
                 por_trabajador[t.pk][categoria] += 1
+    # Una orden pendiente de revisión ya fue reportada por el técnico.
+    ordenes = OrdenTrabajo.objects.filter(
+        fecha__lte=fecha, estado__in=('pendiente', 'en_proceso'),
+        pendiente_revision=False, trabajador__activo=True,
+        trabajador__user__is_active=True,
+    ).values_list('trabajador_id', 'fecha')
+    for trabajador_id, fecha_orden in ordenes.iterator(chunk_size=200):
+        categoria = 'atrasados' if fecha_orden < fecha else 'hoy'
+        por_trabajador[trabajador_id][categoria] += 1
     resultado = {
         'trabajadores': 0,
         'administradores': 0,
@@ -67,20 +77,21 @@ def enviar_resumenes(hora, *, dry_run=False, fecha=None):
             total = hoy_n + atrasados_n
             if total and _notify_once(
                 t.user, 'resumen_trabajador', key,
-                f'{total} mantenimiento(s) pendiente(s)',
-                f'A las {SLOTS[hora]} tienes {hoy_n} visita(s) pendiente(s) de hoy y '
+                f'{total} asignación pendiente' if total == 1 else f'{total} asignaciones pendientes',
+                f'A las {SLOTS[hora]} tienes {hoy_n} asignación(es) pendiente(s) de hoy y '
                 f'{atrasados_n} atrasada(s) de días anteriores.',
                 '/dashboard/', dry_run=dry_run,
             ):
                 resultado['trabajadores'] += 1
     if por_trabajador:
-        detalle = ', '.join(
+        detalle = '\n'.join(
             f'{t.user.get_full_name() or t.user.username}: '
             f"{por_trabajador[t.pk]['hoy']} hoy, {por_trabajador[t.pk]['atrasados']} atrasadas"
             for t in sorted(trabajadores, key=lambda t: t.user.username.lower())
         )
-        titulo = f"Operativo {SLOTS[hora]}: {resultado['pendientes']} asignación(es) pendiente(s)"
-        mensaje = f'Pendientes por trabajador (hoy y atrasadas): {detalle}'
+        total = resultado['pendientes']
+        titulo = f"{total} asignación pendiente" if total == 1 else f"{total} asignaciones pendientes"
+        mensaje = detalle
         for admin in _admin_users():
             if _notify_once(admin, 'resumen_admin', key, titulo, mensaje[:2000],
                             '/dashboard/operativo/', dry_run=dry_run):

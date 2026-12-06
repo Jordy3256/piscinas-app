@@ -340,7 +340,73 @@ def notificar_trabajadores_mantenimientos_hoy():
     return None
 
 
-def _build_calendario_mantenimientos(anio, mes, trabajador=None):
+class _TrabajadoresOrden:
+    def __init__(self, trabajador):
+        self.trabajador = trabajador
+    def all(self):
+        return [self.trabajador] if self.trabajador else []
+    def exists(self):
+        return bool(self.trabajador)
+
+
+class _ActividadOrden:
+    es_orden = True
+    def __init__(self, orden):
+        self.orden = orden
+        self.id = orden.pk
+        self.fecha = orden.fecha
+        self.hora = orden.hora
+        self.cliente = orden.cliente or type("Contacto", (), {"nombre": orden.nombre_contacto, "__str__": lambda self: self.nombre})()
+        self.contrato = orden.contrato
+        self.trabajadores = _TrabajadoresOrden(orden.trabajador)
+        self.tipo_actividad = orden.tipo.nombre
+        self.estado = {"completada": "realizado", "cancelada": "cancelado", "no_completada": "no_realizado"}.get(orden.estado, "pendiente")
+        if orden.pendiente_revision:
+            self.estado = "revision"
+        self.estado_actividad = "Pendiente de revisión" if orden.pendiente_revision else orden.get_estado_display()
+        self.dias_atraso = max((timezone.localdate() - orden.fecha).days, 0)
+        self.observaciones = f"{orden.codigo} {orden.titulo} {orden.tipo.nombre} {orden.ciudad} {orden.nombre_contacto}"
+
+
+def _ordenes_operativas(trabajador=None, ciudad=""):
+    qs = OrdenTrabajo.objects.select_related("tipo", "cliente", "contrato", "trabajador__user")
+    if trabajador is not None:
+        qs = qs.filter(trabajador_id=getattr(trabajador, "pk", trabajador))
+    if ciudad:
+        qs = qs.filter(ciudad__iexact=ciudad)
+    return qs
+
+
+def _mezclar_actividades(items, ordenes):
+    return sorted([*items, *(_ActividadOrden(o) for o in ordenes)], key=lambda m: (m.fecha, m.estado, m.id, getattr(m, "es_orden", False)))
+
+
+def _filtrar_estado_dia(items, estado):
+    if estado == "programados":
+        return [m for m in items if m.estado != "cancelado"]
+    if estado in ("pendiente", "realizado"):
+        return [m for m in items if m.estado == estado]
+    return items
+
+
+def _enlaces_estado_dia(request, fecha):
+    actual = request.GET.get("estado_dia", "")
+    enlaces = {}
+    for estado in ("programados", "pendiente", "realizado"):
+        params = request.GET.copy()
+        if actual == estado:
+            params.pop("estado_dia", None)
+        else:
+            params["estado_dia"] = estado
+        enlaces[estado] = "?" + params.urlencode() + "#listado-dia"
+    return {"estado_dia": actual, "enlaces_estado_dia": enlaces}
+
+
+def _ordenes_pendientes(qs):
+    return qs.filter(estado__in=["pendiente", "en_proceso"], pendiente_revision=False)
+
+
+def _build_calendario_mantenimientos(anio, mes, trabajador=None, ordenes_qs=None, mantenimientos_qs=None, q=""):
     primer_dia, ultimo_dia = _inicio_fin_mes(anio, mes)
 
     qs = (
@@ -353,7 +419,10 @@ def _build_calendario_mantenimientos(anio, mes, trabajador=None):
     if trabajador is not None:
         qs = qs.filter(trabajadores=trabajador)
 
-    mantenimientos = list(qs)
+    if mantenimientos_qs is not None:
+        qs = mantenimientos_qs.filter(fecha__range=(primer_dia, ultimo_dia))
+    ordenes_qs = _ordenes_operativas(trabajador) if ordenes_qs is None else ordenes_qs
+    mantenimientos = _filtrar_mantenimientos_por_busqueda(_mezclar_actividades(qs, ordenes_qs.filter(fecha__range=(primer_dia, ultimo_dia))), q)
 
     por_fecha = {}
     for mantenimiento in mantenimientos:
@@ -2653,7 +2722,6 @@ def _trabajador_expediente_contexto(trabajador, desde=None, hasta=None):
         anticipos = anticipos.filter(fecha__lte=hasta)
     pagos_total = pag_qs.aggregate(total=Sum("monto"))["total"] or Decimal("0.00")
     anticipos_total = anticipos.aggregate(total=Sum("monto"))["total"] or Decimal("0.00")
-    pago_ordenes_total = o_qs.filter(pago_trabajador__isnull=False).aggregate(total=Sum("pago_trabajador"))["total"] or Decimal("0.00")
     obligaciones_total = ob_qs.exclude(estado=ObligacionTrabajador.ESTADO_ANULADO).aggregate(total=Sum("valor_acordado"))["total"] or Decimal("0.00")
     casos=[]; total_lecciones=0; completadas=0
     try:
@@ -2681,7 +2749,7 @@ def _trabajador_expediente_contexto(trabajador, desde=None, hasta=None):
         "mantenimientos_total": total_m, "mantenimientos_realizados": realizados,
         "cumplimiento_pct": round(realizados/total_m*100, 1) if total_m else 0,
         "ordenes_total": o_qs.count(), "ordenes_completadas": ordenes_comp,
-        "pagos_total": pagos_total, "anticipos_total": anticipos_total, "pago_ordenes_total": pago_ordenes_total, "obligaciones_total": obligaciones_total,
+        "pagos_total": pagos_total, "anticipos_total": anticipos_total, "obligaciones_total": obligaciones_total,
         "contratos_asignados_total": contratos_asignados.count(), "contratos_activos_total": contratos_activos_total, "inventario_productos": inventario.count(), "academia_completadas": completadas,
         "academia_total": total_lecciones, "academia_pct": academia_pct,
     }
@@ -3092,6 +3160,137 @@ def home_view(request):
 # -------------------
 # /dashboard/ = alias de la pantalla REAL por rol
 # -------------------
+def _contratos_territoriales(ciudad):
+    qs = Contrato.objects.select_related("cliente", "cliente__ciudad_ref", "ciudad_ref")
+    if ciudad:
+        qs = qs.filter(Q(ciudad_ref=ciudad) | Q(ciudad_ref__isnull=True, cliente__ciudad_ref=ciudad))
+    return qs
+
+
+def _contratos_eventos_mes(qs, inicio, fin):
+    return (qs.filter(fecha_inicio_original__range=(inicio, fin)),
+            qs.filter(fecha_baja__range=(inicio, fin)))
+
+
+def _costos_tecnicos_por_contrato(contratos):
+    """Distribuir cada sueldo en centavos, con residuo estable por ID."""
+    costos = {}
+    grupos = defaultdict(list)
+    for c in contratos:
+        t = c.tecnico_designado
+        if t and t.tipo_remuneracion == "mensual_fija":
+            grupos[t.pk].append(c)
+        else:
+            costos[c.pk] = Decimal(c.valor_tecnico_mensual or 0)
+    for grupo in grupos.values():
+        grupo.sort(key=lambda c: c.pk)
+        centavos = int(Decimal(grupo[0].tecnico_designado.sueldo_mensual_fijo or 0) * 100)
+        base, residuo = divmod(centavos, len(grupo))
+        for i, c in enumerate(grupo):
+            costos[c.pk] = Decimal(base + (i < residuo)) / 100
+    return costos
+
+
+def _movimientos_consumo_netos(qs):
+    return qs.filter(Q(tipo__in=["mantenimiento", "consumo_contrato"]) | Q(revierte_consumo__isnull=False))
+
+
+def _totales_consumo_netos(qs):
+    movimientos = _movimientos_consumo_netos(qs)
+    totales = movimientos.aggregate(c=Sum("cantidad"), costo=Sum("total_costo"))
+    devoluciones = movimientos.filter(revierte_consumo__isnull=False).aggregate(c=Sum("cantidad"))["c"] or Decimal("0")
+    return {"c": (totales["c"] or Decimal("0")) - 2 * devoluciones,
+            "costo": totales["costo"] or Decimal("0")}
+
+
+def _margen_base_datos(inicio, fin, ciudad=None, trabajador_id=None, busqueda=""):
+    primer_dia_mes_actual, ultimo_dia_mes_actual = inicio, fin
+    contratos_activos_qs = list(Contrato.objects.filter(activo=True).select_related("cliente", "cliente__ciudad_ref", "ciudad_ref", "tecnico_designado"))
+    consumos_contrato = defaultdict(lambda: Decimal("0.00"))
+    movimientos_consumo = (
+        _movimientos_consumo_netos(MovimientoInventario.objects.filter(
+            fecha__gte=primer_dia_mes_actual,
+            fecha__lte=ultimo_dia_mes_actual,
+        ))
+        .select_related("mantenimiento")
+    )
+    for mov in movimientos_consumo:
+        contrato_id = mov.contrato_id or (
+            mov.mantenimiento.contrato_id
+            if mov.mantenimiento_id and mov.mantenimiento
+            else None
+        )
+        if contrato_id:
+            consumos_contrato[contrato_id] += Decimal(mov.total_costo or 0)
+    rentabilidad_contratos = []
+
+    # Trabajadores con sueldo fijo: su costo mensual no debe sumarse una vez
+    # por contrato. Para analizar rentabilidad por contrato se reparte entre
+    # sus contratos activos; si no tienen contratos, queda como costo fijo
+    # no asignado y aun así se descuenta del margen global.
+    costos_tecnicos = _costos_tecnicos_por_contrato(contratos_activos_qs)
+    ids_asignados = {c.tecnico_designado_id for c in contratos_activos_qs}
+    costo_fijo_no_asignado = sum(
+        (Decimal(t.sueldo_mensual_fijo or 0) for t in Trabajador.objects.filter(
+            activo=True, tipo_remuneracion="mensual_fija", sueldo_mensual_fijo__gt=0
+        ).exclude(pk__in=ids_asignados - {None})), Decimal("0.00"))
+
+    for contrato in contratos_activos_qs:
+        ingreso = Decimal(contrato.precio_mensual or 0)
+        tecnico = costos_tecnicos[contrato.pk]
+
+        quimicos = Decimal(consumos_contrato.get(contrato.id, Decimal("0.00")) or 0)
+        margen = ingreso - tecnico - quimicos
+        rentabilidad_contratos.append({
+            "contrato": contrato,
+            "ingreso": ingreso,
+            "tecnico": tecnico,
+            "quimicos": quimicos,
+            "margen": margen,
+            "margen_pct": round((margen / ingreso) * 100, 1) if ingreso else 0,
+        })
+
+    # Sueldos fijos de trabajadores sin contratos activos no desaparecen:
+    # siguen siendo un costo operativo real de la empresa.
+
+    rentabilidad_contratos.sort(key=lambda x: x["margen"], reverse=True)
+
+    filas = [f for f in rentabilidad_contratos if
+        (not ciudad or (f["contrato"].ciudad_ref_id or f["contrato"].cliente.ciudad_ref_id) == ciudad.pk)
+        and (not trabajador_id or f["contrato"].tecnico_designado_id == trabajador_id)
+        and (not busqueda or busqueda.casefold() in str(f["contrato"].cliente).casefold())]
+    fijo = costo_fijo_no_asignado if not (ciudad or trabajador_id or busqueda) else Decimal("0")
+    ingreso = sum((f["ingreso"] for f in filas), Decimal("0"))
+    tecnico = sum((f["tecnico"] for f in filas), Decimal("0")) + fijo
+    quimicos = sum((f["quimicos"] for f in filas), Decimal("0"))
+    margen = ingreso - tecnico - quimicos
+    return {"filas": filas, "ingreso": ingreso, "tecnico": tecnico, "quimicos": quimicos,
+            "fijo": fijo, "margen": margen, "porcentaje": round(margen * 100 / ingreso, 1) if ingreso else 0}
+
+
+def _detalle_margen_base(request, base_ctx):
+    from xml.sax.saxutils import escape
+    ciudad_id = request.GET.get("ciudad", "")
+    trabajador = request.GET.get("trabajador", "")
+    ciudad = Ciudad.objects.filter(pk=ciudad_id).first() if ciudad_id.isdigit() else None
+    trabajador_id = int(trabajador) if trabajador.isdigit() else None
+    busqueda = request.GET.get("q", "").strip()
+    hoy = date.today()
+    inicio, fin = _inicio_fin_mes(hoy.year, hoy.month)
+    datos = _margen_base_datos(inicio, fin, ciudad, trabajador_id, busqueda)
+    if request.GET.get("pdf") == "1":
+        filas = [["Contrato / cliente", "Ciudad", "Técnico", "Ingreso", "Pago técnico", "Químicos", "Margen", "%"]]
+        for f in datos["filas"]:
+            c = f["contrato"]
+            filas.append([escape(f"#{c.pk} {c.cliente}"), escape(str(c.ciudad_ref or c.cliente.ciudad_ref or c.cliente.ciudad)), escape(str(c.tecnico_designado or "Sin asignar")), *[f"${f[k]:.2f}" for k in ("ingreso", "tecnico", "quimicos", "margen")], str(f["margen_pct"])])
+        resumen = f"Período: {inicio:%d/%m/%Y} - {fin:%d/%m/%Y}. Ingreso ${datos['ingreso']:.2f}; técnicos ${datos['tecnico']:.2f}; químicos ${datos['quimicos']:.2f}; fijo no asignado ${datos['fijo']:.2f}; margen ${datos['margen']:.2f} ({datos['porcentaje']}%). No incluye otros gastos generales."
+        return _pdf_inventario_response("Margen operativo base", filas, "JVAQUA_margen_operativo.pdf", resumen)
+    return render(request, "dashboard/detalle_margen.html", {**base_ctx, **datos, "es_admin": True,
+        "ciudad": ciudad, "ciudades": Ciudad.objects.order_by("nombre"), "trabajador_id": trabajador_id,
+        "trabajadores": Trabajador.objects.order_by("pk"), "q": busqueda, "inicio": inicio, "fin": fin,
+        "pdf_query": urlencode({**request.GET.dict(), "pdf": "1"})})
+
+
 @login_required
 def dashboard_view(request):
     base_ctx = {"VAPID_PUBLIC_KEY": getattr(settings, "VAPID_PUBLIC_KEY", "")}
@@ -3099,6 +3298,31 @@ def dashboard_view(request):
     # La programación automática se mantiene al modificar contratos y mediante
     # los procesos programados. No se regenera en cada GET del dashboard: hacerlo
     # aquí convertía una simple carga de página en escrituras y consultas masivas.
+
+    if request.GET.get("detalle_margen") == "1":
+        if not es_admin(request.user):
+            return render(request, "dashboard/no_autorizado.html", status=403)
+        return _detalle_margen_base(request, base_ctx)
+
+    if request.GET.get("detalle_crecimiento"):
+        if not es_admin(request.user):
+            return render(request, "dashboard/no_autorizado.html", status=403)
+        tipo = request.GET.get("detalle_crecimiento")
+        if tipo not in ("altas", "bajas"):
+            return HttpResponse("Indicador inválido", status=400)
+        ciudad_id = (request.GET.get("ciudad") or "").strip()
+        ciudad = Ciudad.objects.filter(pk=ciudad_id).first() if ciudad_id.isdigit() else None
+        hoy = date.today()
+        inicio, fin = _inicio_fin_mes(hoy.year, hoy.month)
+        altas, bajas = _contratos_eventos_mes(_contratos_territoriales(ciudad), inicio, fin)
+        qs = altas if tipo == "altas" else bajas
+        campo = "fecha_inicio_original" if tipo == "altas" else "fecha_baja"
+        contratos = list(qs.order_by("-" + campo, "pk"))
+        return render(request, "dashboard/detalle_crecimiento.html", {
+            **base_ctx, "es_admin": True, "tipo": tipo, "contratos": contratos,
+            "total": len(contratos), "inicio": inicio, "fin": fin, "ciudad": ciudad,
+            "total_mensual": sum((c.precio_mensual or Decimal("0") for c in contratos), Decimal("0")),
+        })
 
     if es_admin(request.user):
         hoy = date.today()
@@ -3360,10 +3584,6 @@ def dashboard_view(request):
             mejor["motivo"] = " · ".join(razones)
             trabajador_recomendado = mejor
 
-        actividades_recientes = []
-        if ActividadSistema is not None:
-            actividades_recientes = list(ActividadSistema.objects.select_related("user").all()[:5])
-
         grafico_finanzas = {
             "labels": ["Ingresos", "Egresos", "Balance"],
             "data": [
@@ -3420,20 +3640,7 @@ def dashboard_view(request):
             .filter(models.Q(programado_hasta__isnull=True) | models.Q(programado_hasta__lte=hoy + timedelta(days=7)))
             .order_by("programado_hasta", "id")
         )
-        contratos_por_revisar = list(contratos_por_revisar_qs[:6])
         total_contratos_por_revisar = contratos_por_revisar_qs.count()
-
-        clientes_nuevos_mes = Cliente.objects.filter(
-            fecha_registro__date__gte=primer_dia_mes_actual,
-            fecha_registro__date__lte=ultimo_dia_mes_actual,
-        ).count()
-        contratos_recuperados_mes = ReactivacionContrato.objects.filter(
-            fecha_reactivacion__gte=primer_dia_mes_actual,
-            fecha_reactivacion__lte=ultimo_dia_mes_actual,
-        ).count()
-        contratos_recuperados_anio = ReactivacionContrato.objects.filter(
-            fecha_reactivacion__year=hoy.year,
-        ).count()
 
         total_trabajadores_activos = Trabajador.objects.filter(activo=True).count()
 
@@ -3445,119 +3652,28 @@ def dashboard_view(request):
         # quedaba fuera del costo del contrato.
         materializar_consumos_contratos(hoy=hoy, usuario=request.user)
 
-        consumos_contrato = defaultdict(lambda: Decimal("0.00"))
-        movimientos_consumo = (
-            MovimientoInventario.objects
-            .filter(
-                tipo__in=["mantenimiento", "consumo_contrato"],
-                fecha__gte=primer_dia_mes_actual,
-                fecha__lte=ultimo_dia_mes_actual,
-            )
-            .select_related("mantenimiento")
-        )
-        for mov in movimientos_consumo:
-            contrato_id = mov.contrato_id or (
-                mov.mantenimiento.contrato_id
-                if mov.mantenimiento_id and mov.mantenimiento
-                else None
-            )
-            if contrato_id:
-                consumos_contrato[contrato_id] += Decimal(mov.total_costo or 0)
-        rentabilidad_contratos = []
-        ingreso_contratos_proyectado = Decimal("0.00")
-        nomina_contratos_proyectada = Decimal("0.00")
-        quimicos_mes_total = Decimal("0.00")
+        ciudad_margen_id = request.GET.get("ciudad", "")
+        ciudad_margen = Ciudad.objects.filter(pk=ciudad_margen_id).first() if ciudad_margen_id.isdigit() else None
+        datos_margen = _margen_base_datos(primer_dia_mes_actual, ultimo_dia_mes_actual, ciudad_margen)
+        ingreso_contratos_proyectado = datos_margen["ingreso"]
+        nomina_contratos_proyectada = datos_margen["tecnico"]
+        quimicos_mes_total = datos_margen["quimicos"]
+        margen_operativo_base = datos_margen["margen"]
+        top_rentabilidad_contratos = datos_margen["filas"][:5]
 
-        # Trabajadores con sueldo fijo: su costo mensual no debe sumarse una vez
-        # por contrato. Para analizar rentabilidad por contrato se reparte entre
-        # sus contratos activos; si no tienen contratos, queda como costo fijo
-        # no asignado y aun así se descuenta del margen global.
-        contratos_por_trabajador_fijo = defaultdict(int)
-        sueldos_fijos = {}
-        for contrato in contratos_activos_qs:
-            trabajador = contrato.tecnico_designado
-            if trabajador and trabajador.tipo_remuneracion == "mensual_fija":
-                contratos_por_trabajador_fijo[trabajador.pk] += 1
-                sueldos_fijos[trabajador.pk] = Decimal(trabajador.sueldo_mensual_fijo or 0)
-
-        trabajadores_fijos_activos = Trabajador.objects.filter(
-            activo=True,
-            tipo_remuneracion="mensual_fija",
-            sueldo_mensual_fijo__gt=0,
-        )
-        costo_fijo_total = sum(
-            (Decimal(t.sueldo_mensual_fijo or 0) for t in trabajadores_fijos_activos),
-            Decimal("0.00"),
-        )
-        costo_fijo_asignado = Decimal("0.00")
-
-        for contrato in contratos_activos_qs:
-            ingreso = Decimal(contrato.precio_mensual or 0)
-            trabajador = contrato.tecnico_designado
-
-            if trabajador and trabajador.tipo_remuneracion == "mensual_fija":
-                cantidad = contratos_por_trabajador_fijo.get(trabajador.pk, 0)
-                tecnico = (
-                    Decimal(trabajador.sueldo_mensual_fijo or 0) / Decimal(cantidad)
-                    if cantidad
-                    else Decimal("0.00")
-                )
-                tecnico = tecnico.quantize(Decimal("0.01"))
-                costo_fijo_asignado += tecnico
-            else:
-                tecnico = Decimal(contrato.valor_tecnico_mensual or 0)
-
-            quimicos = Decimal(consumos_contrato.get(contrato.id, Decimal("0.00")) or 0)
-            margen = ingreso - tecnico - quimicos
-            ingreso_contratos_proyectado += ingreso
-            nomina_contratos_proyectada += tecnico
-            quimicos_mes_total += quimicos
-            rentabilidad_contratos.append({
-                "contrato": contrato,
-                "ingreso": ingreso,
-                "tecnico": tecnico,
-                "quimicos": quimicos,
-                "margen": margen,
-                "margen_pct": round((margen / ingreso) * 100, 1) if ingreso else 0,
-            })
-
-        # Sueldos fijos de trabajadores sin contratos activos no desaparecen:
-        # siguen siendo un costo operativo real de la empresa.
-        costo_fijo_no_asignado = max(costo_fijo_total - costo_fijo_asignado, Decimal("0.00"))
-        nomina_contratos_proyectada += costo_fijo_no_asignado
-
-        rentabilidad_contratos.sort(key=lambda x: x["margen"], reverse=True)
-        top_rentabilidad_contratos = rentabilidad_contratos[:5]
-        margen_operativo_base = ingreso_contratos_proyectado - nomina_contratos_proyectada - quimicos_mes_total
-
-        # Asistente Técnico: seguimiento independiente del resto de módulos.
-        asistente_total_mes = 0
-        asistente_exitosos_mes = 0
+        # Conservar únicamente los seguimientos pendientes para prioridades y salud.
         asistente_pendientes = 0
-        asistente_fallidos_mes = 0
-        asistente_tasa_exito = 0
         if CasoAsistenteTecnico is not None:
-            casos_mes = CasoAsistenteTecnico.objects.filter(
-                creado_en__date__gte=primer_dia_mes_actual,
-                creado_en__date__lte=ultimo_dia_mes_actual,
-            )
-            asistente_total_mes = casos_mes.count()
-            asistente_exitosos_mes = casos_mes.filter(resultado="exitoso").count()
-            asistente_fallidos_mes = casos_mes.filter(resultado="fallido").count()
             asistente_pendientes = CasoAsistenteTecnico.objects.filter(resultado="pendiente").count()
-            respondidos = casos_mes.exclude(resultado="pendiente").count()
-            if respondidos:
-                asistente_tasa_exito = round((asistente_exitosos_mes / respondidos) * 100, 1)
 
         # Inteligencia empresarial territorial v3.7
         ciudad_dashboard = (request.GET.get("ciudad") or "").strip()
         ciudades_dashboard = list(Ciudad.objects.filter(activa=True).order_by("orden", "nombre"))
         ciudad_obj = Ciudad.objects.filter(pk=ciudad_dashboard).first() if ciudad_dashboard.isdigit() else None
-        contratos_bi = Contrato.objects.select_related("cliente", "cliente__ciudad_ref")
+        contratos_bi = _contratos_territoriales(ciudad_obj)
         ingresos_bi = Ingreso.objects.all()
         egresos_bi = Egreso.objects.all()
         if ciudad_obj:
-            contratos_bi = contratos_bi.filter(models.Q(ciudad_ref=ciudad_obj) | models.Q(ciudad_ref__isnull=True, cliente__ciudad_ref=ciudad_obj))
             ingresos_bi = ingresos_bi.filter(Q(cliente__ciudad_ref=ciudad_obj) | Q(contrato__cliente__ciudad_ref=ciudad_obj) | Q(ciudad__iexact=ciudad_obj.nombre)).distinct()
             egresos_bi = egresos_bi.filter(Q(mantenimiento__cliente__ciudad_ref=ciudad_obj) | Q(ciudad_proyecto__iexact=ciudad_obj.nombre)).distinct()
         meses_bi=[]
@@ -3572,49 +3688,32 @@ def dashboard_view(request):
             bajas=contratos_bi.filter(fecha_baja__range=(ini,fin)).count()
             meses_bi.append({"label":ini.strftime("%b %y"),"ingresos":float(ing),"egresos":float(egr),"utilidad":float(ing-egr),"activos":activos,"altas":altas,"bajas":bajas})
         inicio_actual=base_mes; fin_actual=date(hoy.year,hoy.month,monthrange(hoy.year,hoy.month)[1])
-        bajas_mes_qs=contratos_bi.filter(fecha_baja__range=(inicio_actual,fin_actual))
+        altas_mes_qs, bajas_mes_qs = _contratos_eventos_mes(contratos_bi, inicio_actual, fin_actual)
         contratos_perdidos_mes=bajas_mes_qs.count()
         facturacion_perdida_mes=bajas_mes_qs.aggregate(v=Sum("precio_mensual"))["v"] or Decimal("0")
-        altas_mes_bi=contratos_bi.filter(fecha_inicio_original__range=(inicio_actual,fin_actual)).count()
+        altas_mes_bi=altas_mes_qs.count()
         crecimiento_neto_bi=altas_mes_bi-contratos_perdidos_mes
         ranking_ciudades=[]
+        contratos_territorio = list(Contrato.objects.filter(activo=True).select_related("tecnico_designado", "cliente"))
+        costos_territorio = _costos_tecnicos_por_contrato(contratos_territorio)
+        grupos_ciudad = defaultdict(list)
+        total_ingreso_nacional = sum((Decimal(c.precio_mensual or 0) for c in contratos_territorio), Decimal("0"))
+        for c in contratos_territorio:
+            grupos_ciudad[c.ciudad_ref_id or c.cliente.ciudad_ref_id].append(c)
         for ciudad in ciudades_dashboard:
-            cqs=Contrato.objects.filter(models.Q(ciudad_ref=ciudad) | models.Q(ciudad_ref__isnull=True, cliente__ciudad_ref=ciudad),activo=True)
-            ingreso_mensual=cqs.aggregate(v=Sum("precio_mensual"))["v"] or Decimal("0")
-            tecnico = Decimal("0.00")
-            contratos_ciudad = list(cqs.select_related("tecnico_designado"))
-            # El sueldo fijo se distribuye entre TODOS los contratos activos
-            # asignados al trabajador, no solo entre los contratos de esta ciudad.
-            # Así la suma de ciudades nunca duplica el costo mensual del técnico.
-            ids_fijos_ciudad = {
-                c.tecnico_designado_id
-                for c in contratos_ciudad
-                if c.tecnico_designado and c.tecnico_designado.tipo_remuneracion == "mensual_fija"
-            }
-            conteo_fijos_global = {
-                trabajador_id: Contrato.objects.filter(
-                    activo=True,
-                    tecnico_designado_id=trabajador_id,
-                ).count()
-                for trabajador_id in ids_fijos_ciudad
-            }
-            for c in contratos_ciudad:
-                trabajador = c.tecnico_designado
-                if trabajador and trabajador.tipo_remuneracion == "mensual_fija":
-                    cantidad = conteo_fijos_global.get(trabajador.pk, 0)
-                    if cantidad:
-                        tecnico += (Decimal(trabajador.sueldo_mensual_fijo or 0) / Decimal(cantidad))
-                else:
-                    tecnico += Decimal(c.valor_tecnico_mensual or 0)
-            tecnico = tecnico.quantize(Decimal("0.01"))
-            utilidad_base=ingreso_mensual-tecnico
-            ranking_ciudades.append({"id":ciudad.id,"nombre":ciudad.nombre,"contratos":cqs.count(),"ingreso":float(ingreso_mensual),"utilidad":float(utilidad_base),"margen":round(float(utilidad_base/ingreso_mensual*100),1) if ingreso_mensual else 0,"ticket":round(float(ingreso_mensual/cqs.count()),2) if cqs.count() else 0})
-        ranking_ciudades.sort(key=lambda x:x["utilidad"],reverse=True)
+            contratos_ciudad = grupos_ciudad[ciudad.id]
+            if not contratos_ciudad:
+                continue
+            ingreso_mensual = sum((Decimal(c.precio_mensual or 0) for c in contratos_ciudad), Decimal("0"))
+            tecnico = sum((costos_territorio[c.pk] for c in contratos_ciudad), Decimal("0"))
+            utilidad_base = ingreso_mensual - tecnico
+            ranking_ciudades.append({"id": ciudad.id, "nombre": ciudad.nombre, "contratos": len(contratos_ciudad), "ingreso": float(ingreso_mensual), "costo": float(tecnico), "utilidad": float(utilidad_base), "margen": round(float(utilidad_base / ingreso_mensual * 100), 1) if ingreso_mensual else 0, "ticket": round(float(ingreso_mensual / len(contratos_ciudad)), 2), "participacion": round(float(ingreso_mensual / total_ingreso_nacional * 100), 1) if total_ingreso_nacional else 0})
+        ranking_ciudades.sort(key=lambda x: x["utilidad"], reverse=True)
         mejor_ciudad = ranking_ciudades[0] if ranking_ciudades else None
         motivos_baja_bi=list(bajas_mes_qs.values("motivo_baja").annotate(total=Count("id")).order_by("-total"))
         grafico_bi_finanzas=json.dumps({"labels":[x["label"] for x in meses_bi],"ingresos":[x["ingresos"] for x in meses_bi],"egresos":[x["egresos"] for x in meses_bi],"utilidad":[x["utilidad"] for x in meses_bi]})
         grafico_bi_contratos=json.dumps({"labels":[x["label"] for x in meses_bi],"activos":[x["activos"] for x in meses_bi],"altas":[x["altas"] for x in meses_bi],"bajas":[x["bajas"] for x in meses_bi]})
-        grafico_bi_ciudades=json.dumps({"labels":[x["nombre"] for x in ranking_ciudades],"utilidad":[x["utilidad"] for x in ranking_ciudades],"margen":[x["margen"] for x in ranking_ciudades]})
+        grafico_bi_ciudades=json.dumps({"labels":[x["nombre"] for x in ranking_ciudades],"utilidad":[x["utilidad"] for x in ranking_ciudades],"margen":[x["margen"] for x in ranking_ciudades],"ingreso":[x["ingreso"] for x in ranking_ciudades],"costo":[x["costo"] for x in ranking_ciudades]})
 
         # Crecimiento JVAQUA Digital · registros nuevos por mes.
         digital_serie = []
@@ -3661,15 +3760,6 @@ def dashboard_view(request):
             pendientes_hoy = m_hoy.filter(estado="pendiente").count()
             cumplimiento_hoy = round((realizados_hoy / total_mantenimientos_hoy) * 100, 1) if total_mantenimientos_hoy else 0
             total_contratos_activos = contratos_bi.filter(activo=True).count()
-            clientes_nuevos_mes = Cliente.objects.filter(ciudad_ref=ciudad_obj, fecha_registro__date__range=(primer_dia_mes_actual, ultimo_dia_mes_actual)).count()
-            contratos_recuperados_mes = ReactivacionContrato.objects.filter(
-                fecha_reactivacion__range=(primer_dia_mes_actual, ultimo_dia_mes_actual)
-            ).filter(
-                models.Q(contrato__ciudad_ref=ciudad_obj) | models.Q(contrato__ciudad_ref__isnull=True, contrato__cliente__ciudad_ref=ciudad_obj)
-            ).count()
-            ingreso_contratos_proyectado = contratos_bi.filter(activo=True).aggregate(v=Sum("precio_mensual"))["v"] or Decimal("0")
-            nomina_contratos_proyectada = contratos_bi.filter(activo=True).aggregate(v=Sum("valor_tecnico_mensual"))["v"] or Decimal("0")
-            margen_operativo_base = ingreso_contratos_proyectado - nomina_contratos_proyectada
             ing_actual = ingresos_bi.filter(fecha__range=(primer_dia_mes_actual, ultimo_dia_mes_actual)).aggregate(v=Sum("total"))["v"] or Decimal("0")
             egr_actual = egresos_bi.filter(fecha__range=(primer_dia_mes_actual, ultimo_dia_mes_actual), aprobado=True).aggregate(v=Sum("total"))["v"] or Decimal("0")
             ing_ant = ingresos_bi.filter(fecha__range=(primer_dia_mes_anterior, ultimo_dia_mes_anterior)).aggregate(v=Sum("total"))["v"] or Decimal("0")
@@ -3751,7 +3841,6 @@ def dashboard_view(request):
                 or total_pendientes_sin_asignar > 0
                 or total_atrasados_sin_asignar > 0
             ),
-            "actividades_recientes": actividades_recientes,
             "grafico_finanzas": json.dumps(grafico_finanzas),
             "grafico_operativo": json.dumps(grafico_operativo),
             "grafico_tendencia_financiera": json.dumps(grafico_tendencia_financiera),
@@ -3788,22 +3877,14 @@ def dashboard_view(request):
             "total_productos_agotados": total_productos_agotados,
             "solicitudes_reposicion_pendientes": solicitudes_reposicion_pendientes,
             "total_contratos_activos": total_contratos_activos,
-            "contratos_por_revisar": contratos_por_revisar,
             "total_contratos_por_revisar": total_contratos_por_revisar,
-            "clientes_nuevos_mes": clientes_nuevos_mes,
-            "contratos_recuperados_mes": contratos_recuperados_mes,
-            "contratos_recuperados_anio": contratos_recuperados_anio,
             "total_trabajadores_activos": total_trabajadores_activos,
             "ingreso_contratos_proyectado": ingreso_contratos_proyectado,
             "nomina_contratos_proyectada": nomina_contratos_proyectada,
             "quimicos_mes_total": quimicos_mes_total,
             "margen_operativo_base": margen_operativo_base,
             "top_rentabilidad_contratos": top_rentabilidad_contratos,
-            "asistente_total_mes": asistente_total_mes,
-            "asistente_exitosos_mes": asistente_exitosos_mes,
-            "asistente_fallidos_mes": asistente_fallidos_mes,
             "asistente_pendientes": asistente_pendientes,
-            "asistente_tasa_exito": asistente_tasa_exito,
             "salud_empresa": salud_empresa,
             "salud_erp": salud_erp,
             "metas_ejecutivas": metas_ejecutivas,
@@ -3905,6 +3986,8 @@ def dashboard_view(request):
             .order_by("fecha", "estado", "id")
         )
 
+        ot_worker = _ordenes_operativas(trabajador)
+        agenda_items = _mezclar_actividades(agenda_items, ot_worker.filter(fecha__range=(inicio_agenda, fin_agenda)))
         agenda_semanal = _build_agenda_semanal_mantenimientos(
             fecha_base=fecha_base_agenda,
             items=agenda_items,
@@ -3921,7 +4004,7 @@ def dashboard_view(request):
             fecha=fecha_resumen,
             trabajadores=trabajador,
         ).distinct()
-        total_resumen_dia = resumen_dia_qs.count()
+        total_resumen_dia = resumen_dia_qs.exclude(estado="cancelado").count()
         realizados_resumen_dia = resumen_dia_qs.filter(estado="realizado").count()
         pendientes_resumen_dia = resumen_dia_qs.filter(estado="pendiente").count()
         # En la vista de un trabajador todos los mantenimientos están, por
@@ -3988,8 +4071,22 @@ def dashboard_view(request):
             })
         ruta_total_minutos = sum(x["duracion"] for x in ruta_mantenimientos if x["estado"] != "realizado")
 
+        ot_dia = ot_worker.filter(fecha=fecha_resumen)
+        mantenimientos_hoy = _mezclar_actividades(mantenimientos_hoy, ot_dia)
+        if not fecha_seleccionada:
+            mantenimientos_atrasados = _mezclar_actividades(mantenimientos_atrasados, _ordenes_pendientes(ot_worker).filter(fecha__lt=hoy))
+            mantenimientos_proximos = _mezclar_actividades(mantenimientos_proximos, _ordenes_pendientes(ot_worker).filter(fecha__gt=hoy))
+        total_proximos_reales = len(mantenimientos_proximos)
+        mostrar_boton_ver_mas_proximos = total_proximos_reales > 10
+        total_resumen_dia += ot_dia.exclude(estado="cancelada").count()
+        realizados_resumen_dia += ot_dia.filter(estado="completada").count()
+        pendientes_resumen_dia += _ordenes_pendientes(ot_dia).count()
+        cumplimiento_resumen_dia = round(realizados_resumen_dia / total_resumen_dia * 100, 2) if total_resumen_dia else 0
+        estado_dia = request.GET.get("estado_dia", "")
+        mantenimientos_hoy = _filtrar_estado_dia(mantenimientos_hoy, estado_dia)
         ctx = {
             **base_ctx,
+            **_enlaces_estado_dia(request, fecha_resumen),
             "modo": "trabajador",
             "hoy": hoy,
             "vista_actual": vista_actual,
@@ -4017,9 +4114,9 @@ def dashboard_view(request):
             "agenda_semanal": agenda_semanal,
             "agenda_semana_anterior": semana_anterior,
             "agenda_semana_siguiente": semana_siguiente,
-            "ordenes_hoy": ordenes_hoy,
-            "ordenes_atrasadas": ordenes_atrasadas,
-            "ordenes_proximas": ordenes_proximas,
+            "ordenes_hoy": [],
+            "ordenes_atrasadas": [],
+            "ordenes_proximas": [],
             "ruta_fecha": ruta_fecha,
             "ruta_mantenimientos_json": json.dumps(ruta_mantenimientos, ensure_ascii=False),
             "ruta_total_minutos": ruta_total_minutos,
@@ -4731,6 +4828,21 @@ def admin_operativo_view(request):
         else:
             etiqueta_periodo = f"Rango {seleccion_inicio.strftime('%d/%m/%Y')} al {seleccion_fin.strftime('%d/%m/%Y')}"
 
+    ordenes_qs = _ordenes_operativas(int(trabajador_id) if trabajador_id.isdigit() else None, ciudad)
+    pendientes_ot = _ordenes_pendientes(ordenes_qs)
+    if seleccion_inicio and seleccion_fin:
+        dia_list = _mezclar_actividades(dia_list, ordenes_qs.filter(fecha__range=(seleccion_inicio, seleccion_fin)))
+    elif fecha_seleccionada:
+        dia_list = _mezclar_actividades(dia_list, ordenes_qs.filter(fecha=fecha_seleccionada))
+    elif filtro == "atrasados":
+        atrasados = _mezclar_actividades(atrasados, pendientes_ot.filter(fecha__lt=hoy))
+    elif filtro == "pendientes_hoy":
+        dia_list = _mezclar_actividades(dia_list, pendientes_ot.filter(fecha=hoy))
+    elif filtro not in ("sin_asignar", "urgentes"):
+        dia_list = _mezclar_actividades(dia_list, ordenes_qs.filter(fecha=hoy))
+        atrasados = _mezclar_actividades(atrasados, pendientes_ot.filter(fecha__lt=hoy))
+        proximos = _mezclar_actividades(proximos, pendientes_ot.filter(fecha__gt=hoy))
+
     if q:
         dia_list = _filtrar_mantenimientos_por_busqueda(dia_list, q)
         atrasados = _filtrar_mantenimientos_por_busqueda(atrasados, q)
@@ -4747,9 +4859,24 @@ def admin_operativo_view(request):
     sin_asignar_resumen_dia = qs_resumen_dia.filter(
         estado="pendiente", trabajadores__isnull=True
     ).distinct().count()
+    ot_dia = ordenes_qs.filter(fecha=fecha_resumen)
+    total_resumen_dia += ot_dia.exclude(estado="cancelada").count()
+    realizados_resumen_dia += ot_dia.filter(estado="completada").count()
+    pendientes_resumen_dia += _ordenes_pendientes(ot_dia).count()
+    cancelados_resumen_dia += ot_dia.filter(estado="cancelada").count()
     cumplimiento_resumen_dia = round(
         (realizados_resumen_dia / total_resumen_dia) * 100, 1
     ) if total_resumen_dia else 0
+
+    estado_dia = request.GET.get("estado_dia", "")
+    if estado_dia in ("programados", "pendiente", "realizado"):
+        dia_list = _mezclar_actividades(qs_resumen_dia, ot_dia)
+        if q:
+            dia_list = _filtrar_mantenimientos_por_busqueda(dia_list, q)
+        dia_list = _filtrar_estado_dia(dia_list, estado_dia)
+        atrasados = []
+        proximos = []
+        etiqueta_periodo = f"{ {'programados': 'Programados', 'pendiente': 'Pendientes', 'realizado': 'Realizados'}[estado_dia]} · {fecha_resumen:%d/%m/%Y}"
 
     total_dia_reales = len(dia_list)
     total_atrasados_reales = len(atrasados)
@@ -4773,9 +4900,9 @@ def admin_operativo_view(request):
         sin_asignar_proximos
     )
 
-    calendario_operativo = _build_calendario_mantenimientos(anio_cal, mes_cal)
+    calendario_operativo = _build_calendario_mantenimientos(anio_cal, mes_cal, ordenes_qs=ordenes_qs, mantenimientos_qs=base_qs, q=q)
 
-    total_proximos_reales = base_qs.filter(fecha__gt=hoy, estado="pendiente").count()
+    total_proximos_reales = len(proximos)
     mostrar_boton_ver_mas_proximos = (
         not filtro and not fecha_seleccionada and total_proximos_reales > 10
     )
@@ -4791,6 +4918,7 @@ def admin_operativo_view(request):
         base_qs.filter(fecha__range=(inicio_agenda, fin_agenda))
     )
 
+    agenda_items = _mezclar_actividades(agenda_items, ordenes_qs.filter(fecha__range=(inicio_agenda, fin_agenda)))
     if q:
         agenda_items = _filtrar_mantenimientos_por_busqueda(agenda_items, q)
 
@@ -4804,16 +4932,16 @@ def admin_operativo_view(request):
 
     # KPIs operativos coherentes en tres horizontes. Respetan los filtros de
     # ciudad/trabajador y no dependen de las listas truncadas de la interfaz.
-    def _kpis_periodo(qs):
+    def _kpis_periodo(qs, ot):
         qs = qs.exclude(estado="cancelado")
         datos = qs.aggregate(
             total=Count("id", distinct=True),
             realizados=Count("id", filter=Q(estado="realizado"), distinct=True),
             pendientes=Count("id", filter=Q(estado="pendiente"), distinct=True),
         )
-        total = int(datos.get("total") or 0)
-        realizados = int(datos.get("realizados") or 0)
-        pendientes = int(datos.get("pendientes") or 0)
+        total = int(datos.get("total") or 0) + ot.exclude(estado="cancelada").count()
+        realizados = int(datos.get("realizados") or 0) + ot.filter(estado="completada").count()
+        pendientes = int(datos.get("pendientes") or 0) + _ordenes_pendientes(ot).count()
         return {
             "total": total,
             "realizados": realizados,
@@ -4822,20 +4950,32 @@ def admin_operativo_view(request):
         }
 
     primer_dia_mes, ultimo_dia_mes = _inicio_fin_mes(anio_cal, mes_cal)
-    kpi_dia = _kpis_periodo(base_qs.filter(fecha=fecha_resumen))
-    kpi_semana = _kpis_periodo(base_qs.filter(fecha__range=(inicio_agenda, fin_agenda)))
-    kpi_mes = _kpis_periodo(base_qs.filter(fecha__range=(primer_dia_mes, ultimo_dia_mes)))
+    kpi_dia = _kpis_periodo(base_qs.filter(fecha=fecha_resumen), ordenes_qs.filter(fecha=fecha_resumen))
+    kpi_semana = _kpis_periodo(base_qs.filter(fecha__range=(inicio_agenda, fin_agenda)), ordenes_qs.filter(fecha__range=(inicio_agenda, fin_agenda)))
+    kpi_mes = _kpis_periodo(base_qs.filter(fecha__range=(primer_dia_mes, ultimo_dia_mes)), ordenes_qs.filter(fecha__range=(primer_dia_mes, ultimo_dia_mes)))
 
     # Análisis exacto del período seleccionado, sin usar listas truncadas de interfaz.
     seleccion_qs = base_qs.exclude(estado="cancelado").filter(fecha__range=(seleccion_inicio, seleccion_fin)) if seleccion_inicio and seleccion_fin else base_qs.exclude(estado="cancelado").filter(fecha=fecha_resumen)
-    kpi_seleccion = _kpis_periodo(seleccion_qs)
+    ot_seleccion = ordenes_qs.filter(fecha__range=(seleccion_inicio, seleccion_fin)) if seleccion_inicio and seleccion_fin else ordenes_qs.filter(fecha=fecha_resumen)
+    kpi_seleccion = _kpis_periodo(seleccion_qs, ot_seleccion)
     trabajadores_activos = list(Trabajador.objects.select_related("user").filter(activo=True).order_by("user__first_name", "user__username"))
     trabajadores_periodo = _estadisticas_periodo_operativo(seleccion_qs, trabajadores_activos)
 
+    por_id = {x["id"]: x for x in trabajadores_periodo}
+    for o in ot_seleccion.exclude(estado="cancelada"):
+        if not o.trabajador.activo:
+            continue
+        x = por_id.setdefault(o.trabajador_id, {"id": o.trabajador_id, "nombre": o.trabajador.user.get_full_name() or o.trabajador.user.username, "total": 0, "realizados": 0, "pendientes": 0})
+        x["total"] += 1
+        x["realizados"] += int(o.estado == "completada")
+        x["pendientes"] += int(o.estado in ("pendiente", "en_proceso") and not o.pendiente_revision)
+        x["cumplimiento"] = round(x["realizados"] / x["total"] * 100, 1)
+    trabajadores_periodo = list(por_id.values())
     return render(
         request,
         "dashboard/admin_operativo.html",
         {
+            **_enlaces_estado_dia(request, fecha_resumen),
             "hoy": hoy,
             "q": q,
             "ciudad": ciudad,
@@ -7018,9 +7158,9 @@ def inventario_view(request):
     total_ventas_mes = ventas_mes.aggregate(total=Sum("total")).get("total") or Decimal("0")
     ganancia_mes = ventas_mes.aggregate(total=Sum("ganancia")).get("total") or Decimal("0")
     total_compras_mes = CompraInsumo.objects.filter(fecha__gte=primer_dia_mes).aggregate(total=Sum("total")).get("total") or Decimal("0")
-    consumo_mes = MovimientoInventario.objects.filter(tipo__in=["mantenimiento", "consumo_contrato"], fecha__gte=primer_dia_mes)
-    costo_consumo_mes = consumo_mes.aggregate(total=Sum("total_costo")).get("total") or Decimal("0")
-    cantidad_consumo_mes = consumo_mes.aggregate(total=Sum("cantidad")).get("total") or Decimal("0")
+    consumo_mes = _totales_consumo_netos(MovimientoInventario.objects.filter(fecha__gte=primer_dia_mes))
+    costo_consumo_mes = consumo_mes["costo"]
+    cantidad_consumo_mes = consumo_mes["c"]
     solicitudes_pendientes = SolicitudReposicion.objects.filter(estado="pendiente").select_related("trabajador__user", "insumo").order_by("-creada_en")
     # Incluye también contratos en sitio que todavía no tienen productos configurados.
     resumen_contratos_inventario = _resumen_inventario_contratos_en_sitio()
@@ -7423,7 +7563,7 @@ def inventario_producto_detalle_view(request, pk):
     movimientos = list(MovimientoInventario.objects.filter(insumo=insumo).select_related("trabajador__user", "mantenimiento__cliente", "usuario").order_by("-creado_en")[:100])
     stocks = list(InventarioTrabajador.objects.filter(insumo=insumo, stock__gt=0).select_related("trabajador__user").order_by("trabajador__user__username"))
     hoy = timezone.localdate(); inicio = hoy.replace(day=1)
-    consumo = MovimientoInventario.objects.filter(insumo=insumo, tipo="mantenimiento", fecha__gte=inicio).aggregate(c=Sum("cantidad"), costo=Sum("total_costo"))
+    consumo = _totales_consumo_netos(MovimientoInventario.objects.filter(insumo=insumo, fecha__gte=inicio))
     ventas = VentaInsumo.objects.filter(insumo=insumo, fecha__gte=inicio).aggregate(c=Sum("cantidad"), total=Sum("total"))
     ultima_compra = CompraInsumo.objects.filter(insumo=insumo).order_by("-creado_en").first()
     ultima_venta = VentaInsumo.objects.filter(insumo=insumo).order_by("-creado_en").first()
@@ -7901,7 +8041,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 

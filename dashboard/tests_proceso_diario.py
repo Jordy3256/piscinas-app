@@ -56,3 +56,23 @@ class ProcesoDiarioJVAQUATests(TestCase):
         contrato = self._contrato(vigencia_meses=1)
         self.assertEqual(contrato.fecha_fin_contrato, date(2026, 10, 11))
         self.assertEqual(contrato.calendario_cobros(2026, 10), [])
+
+    def test_facturacion_sincroniza_una_vez(self):
+        with patch("dashboard.proceso_diario.sincronizar_avisos_facturacion", return_value={"errores": []}) as sync, \
+             patch("dashboard.proceso_diario.avisos_materializados_alertables", return_value=[]) as lectura, \
+             patch("finanzas.alertas_financieras.avisos_que_deben_alertar") as segunda, \
+             patch("dashboard.proceso_diario.materializar_consumos_contratos", return_value=0):
+            ejecutar_proceso_diario_jvaqua(enviar_push=False)
+        sync.assert_called_once()
+        lectura.assert_called_once()
+        segunda.assert_not_called()
+
+    def test_facturacion_fallida_conserva_reintento(self):
+        with patch("dashboard.proceso_diario.sincronizar_avisos_facturacion", side_effect=RuntimeError("simulado")), \
+             patch("dashboard.proceso_diario.avisos_materializados_alertables") as lectura, \
+             patch("finanzas.alertas_financieras.avisos_que_deben_alertar", return_value=[]) as segunda, \
+             patch("dashboard.proceso_diario.materializar_consumos_contratos", return_value=0):
+            resultado = ejecutar_proceso_diario_jvaqua(enviar_push=False)
+        lectura.assert_not_called()
+        segunda.assert_called_once()
+        self.assertFalse(resultado["ok"])

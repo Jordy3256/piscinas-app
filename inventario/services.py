@@ -344,3 +344,37 @@ def ajustar_inventario_contrato(*, contrato, insumo, nueva_existencia, usuario=N
         costo_unitario=insumo.costo or 0, total_costo=_costo_total(insumo, abs(diferencia)),
         usuario=usuario, observacion=observacion or "Verificación física del inventario en sitio",
     )
+
+
+@transaction.atomic
+def revertir_consumo_orden(*, original, usuario, motivo):
+    original = MovimientoInventario.objects.select_for_update().get(pk=original.pk)
+    if not original.orden_trabajo_id or original.revierte_consumo_id or original.tipo not in {"mantenimiento", "consumo_contrato"}:
+        raise ValueError("Movimiento no reversible.")
+    if MovimientoInventario.objects.filter(revierte_consumo=original).exists():
+        raise ValueError("Este consumo ya fue revertido.")
+    motivo = motivo.strip()
+    if not motivo or len(motivo) > 255:
+        raise ValueError("Motivo obligatorio, máximo 255 caracteres.")
+    cantidad = decimal_positivo(original.cantidad)
+    datos = dict(insumo_id=original.insumo_id, orden_trabajo_id=original.orden_trabajo_id,
+                 revierte_consumo=original, cantidad=cantidad, trabajador_id=original.trabajador_id,
+                 contrato_id=original.contrato_id, usuario=usuario, observacion=motivo,
+                 costo_unitario=original.costo_unitario, total_costo=-original.total_costo,
+                 stock_anterior=original.insumo.stock, stock_resultante=original.insumo.stock)
+    if original.tipo == "consumo_contrato":
+        inv = InventarioContrato.objects.select_for_update().filter(contrato_id=original.contrato_id, insumo_id=original.insumo_id).first()
+        if inv is None:
+            raise ValueError("El inventario de origen ya no existe.")
+        _materializar_estimado_contrato(inv)
+        datos.update(tipo="ajuste_contrato", stock_contrato_anterior=inv.stock, stock_contrato_resultante=inv.stock + cantidad)
+    else:
+        inv = InventarioTrabajador.objects.select_for_update().filter(trabajador_id=original.trabajador_id, insumo_id=original.insumo_id).first()
+        if inv is None:
+            raise ValueError("El inventario de origen ya no existe.")
+        datos.update(tipo="ajuste", stock_trabajador_anterior=inv.stock, stock_trabajador_resultante=inv.stock + cantidad)
+    inv.stock += cantidad
+    if inv.stock > Decimal("999999999.999"):
+        raise ValueError("La devolución excede el límite de existencias.")
+    inv.save(update_fields=["stock", "actualizado_en"])
+    return MovimientoInventario.objects.create(**datos)

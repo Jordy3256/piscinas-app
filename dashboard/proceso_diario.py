@@ -4,7 +4,9 @@ from contratos.models import Contrato
 from contratos.programacion import mantener_programacion_automatica
 from contratos.vencimientos import sincronizar_alertas_vencimiento_contratos
 from finanzas.alertas_financieras import generar_alertas_financieras
-from finanzas.facturacion_externa import sincronizar_avisos_facturacion
+from finanzas.facturacion_externa import (
+    sincronizar_avisos_facturacion, avisos_materializados_alertables,
+)
 from finanzas.sincronizacion import (
     materializar_nomina_fija_trabajador,
     sincronizar_contrato_activo,
@@ -109,8 +111,10 @@ def ejecutar_proceso_diario_jvaqua(*, hoy=None, enviar_push=True, usuario=None):
         resultado["errores"].append({"etapa": "nomina_fija", "error": str(exc)})
 
     # 5. Facturación externa.
+    facturacion_sincronizada = False
     try:
         resultado["facturacion"] = sincronizar_avisos_facturacion(hoy=hoy)
+        facturacion_sincronizada = not resultado["facturacion"].get("errores", [])
         for item in resultado["facturacion"].get("errores", []):
             resultado["errores"].append({"etapa": "facturacion", "error": str(item)})
     except Exception as exc:
@@ -129,8 +133,10 @@ def ejecutar_proceso_diario_jvaqua(*, hoy=None, enviar_push=True, usuario=None):
 
     # 7. Alertas financieras, al final para trabajar con información sincronizada.
     try:
+        # Mantener el reintento original si la primera sincronización falló.
+        avisos = avisos_materializados_alertables(hoy=timezone.localdate()) if facturacion_sincronizada else None
         resultado["alertas_financieras"] = {
-            "activas": generar_alertas_financieras(enviar_push=enviar_push)
+            "activas": generar_alertas_financieras(enviar_push=enviar_push, avisos_facturacion=avisos)
         }
     except Exception as exc:
         resultado["errores"].append({"etapa": "alertas_financieras", "error": str(exc)})

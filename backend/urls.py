@@ -68,8 +68,7 @@ def foto_mantenimiento_privada(request, path):
 def archivo_orden_trabajo_privado(request, path):
     """Autoriza cada evidencia o comprobante por orden y asignación vigente."""
     from ordenes_trabajo.models import FotoOrdenTrabajo, OrdenTrabajo
-    from ordenes_trabajo.views import _es_admin
-    from trabajadores.models import Trabajador
+    from ordenes_trabajo.views import _es_admin, _tecnico_autorizado
 
     if not request.user.is_authenticated:
         raise Http404
@@ -88,9 +87,8 @@ def archivo_orden_trabajo_privado(request, path):
         raise Http404
     autorizado = _es_admin(request.user)
     if not autorizado:
-        autorizado = Trabajador.objects.filter(
-            user=request.user, activo=True, pk=orden.trabajador_id
-        ).exists()
+        tecnico = _tecnico_autorizado(request.user)
+        autorizado = bool(tecnico and tecnico.pk == orden.trabajador_id)
     if not autorizado:
         raise Http404
     try:

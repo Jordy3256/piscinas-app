@@ -30,6 +30,7 @@
 .exec-command{display:grid;grid-template-columns:1.15fr .85fr;gap:.85rem;margin-bottom:.85rem}.exec-command-card{background:#fff;border:1px solid var(--ed-line);border-radius:20px;padding:1rem 1.05rem;box-shadow:0 9px 24px rgba(18,46,77,.05)}.exec-command-top{display:flex;justify-content:space-between;gap:.75rem;align-items:flex-start}.exec-command-num{font-size:1.75rem;font-weight:900;letter-spacing:-.05em;color:var(--ed-navy)}.exec-command-label{font-size:.72rem;color:var(--ed-muted);font-weight:750}.exec-health-badges{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.65rem}.exec-health-badge{padding:.28rem .52rem;border-radius:999px;font-size:.68rem;font-weight:850}.exec-health-badge.red{background:#fee2e2;color:#b91c1c}.exec-health-badge.yellow{background:#fef3c7;color:#92400e}.exec-health-badge.blue{background:#dbeafe;color:#1d4ed8}.exec-goal-line{height:8px;background:#edf2f7;border-radius:999px;overflow:hidden;margin:.65rem 0 .45rem}.exec-goal-line span{display:block;height:100%;background:linear-gradient(90deg,var(--ed-blue),var(--ed-aqua));border-radius:999px}
   @media(max-width:1100px){.exec-command{grid-template-columns:1fr}.exec-grid.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.exec-grid.two{grid-template-columns:1fr}.exec-grid.equal{grid-template-columns:1fr}}
   @media(max-width:700px){.exec-hero{padding:1.05rem;border-radius:19px}.exec-hero-main{display:block}.health-card{min-width:0;margin-top:.85rem}.exec-grid.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}.exec-card{border-radius:17px}.exec-card-body{padding:.85rem}.kpi{min-height:116px}.kpi .value{font-size:1.28rem}.kpi .icon{width:34px;height:34px;right:.8rem;top:.8rem}.mini-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.chart-wrap{height:220px}.section-space{margin-top:.7rem}}
+  .kpi-link{display:block;text-decoration:none;color:inherit}.kpi-link:hover,.kpi-link:focus-visible{border-color:var(--ed-blue);outline:2px solid var(--ed-blue);outline-offset:2px;text-decoration:none;color:inherit}
 </style>
 
 <div class="exec-dashboard">
@@ -84,21 +85,25 @@
     </div>
   </section>
 
-  <div class="exec-grid kpis mb-3"><div class="exec-card kpi"><div class="exec-card-body"><div class="icon">📈</div><div class="label">Altas este mes</div><div class="value">{{ altas_mes_bi }}</div><div class="foot">Nuevos contratos del período</div></div></div><div class="exec-card kpi"><div class="exec-card-body"><div class="icon">📉</div><div class="label">Contratos perdidos</div><div class="value">{{ contratos_perdidos_mes }}</div><div class="foot">${{ facturacion_perdida_mes|floatformat:2 }} / mes perdido</div></div></div><div class="exec-card kpi"><div class="exec-card-body"><div class="icon">⚡</div><div class="label">Crecimiento neto</div><div class="value {% if crecimiento_neto_bi >= 0 %}profit-positive{% else %}profit-negative{% endif %}">{% if crecimiento_neto_bi > 0 %}+{% endif %}{{ crecimiento_neto_bi }}</div><div class="foot">Altas menos bajas</div></div></div><div class="exec-card kpi"><div class="exec-card-body"><div class="icon">🏆</div><div class="label">Mejor contribución</div><div class="value" style="font-size:1.25rem">{{ mejor_ciudad.nombre|default:"—" }}</div><div class="foot">{% if mejor_ciudad %}${{ mejor_ciudad.utilidad|floatformat:0 }} utilidad base · {{ mejor_ciudad.margen }}% margen{% endif %}</div></div></div></div>
+  <div class="exec-grid kpis mb-3"><a class="exec-card kpi kpi-link" href="{% url 'dashboard' %}?detalle_crecimiento=altas{% if ciudad_obj %}&amp;ciudad={{ ciudad_obj.pk }}{% endif %}"><div class="exec-card-body"><div class="icon">📈</div><div class="label">Altas este mes</div><div class="value">{{ altas_mes_bi }}</div><div class="foot">Ver contratos →</div></div></a><a class="exec-card kpi kpi-link" href="{% url 'dashboard' %}?detalle_crecimiento=bajas{% if ciudad_obj %}&amp;ciudad={{ ciudad_obj.pk }}{% endif %}"><div class="exec-card-body"><div class="icon">📉</div><div class="label">Contratos perdidos</div><div class="value">{{ contratos_perdidos_mes }}</div><div class="foot">${{ facturacion_perdida_mes|floatformat:2 }} / mes perdido · Ver contratos →</div></div></a><div class="exec-card kpi"><div class="exec-card-body"><div class="icon">⚡</div><div class="label">Crecimiento neto</div><div class="value {% if crecimiento_neto_bi >= 0 %}profit-positive{% else %}profit-negative{% endif %}">{% if crecimiento_neto_bi > 0 %}+{% endif %}{{ crecimiento_neto_bi }}</div><div class="foot">Altas menos bajas</div></div></div><div class="exec-card kpi"><div class="exec-card-body"><div class="icon">🏆</div><div class="label">Mejor contribución</div><div class="value" style="font-size:1.25rem">{{ mejor_ciudad.nombre|default:"—" }}</div><div class="foot">{% if mejor_ciudad %}${{ mejor_ciudad.utilidad|floatformat:0 }} utilidad base · {{ mejor_ciudad.margen }}% margen{% endif %}</div></div></div></div>
 
   <div class="exec-grid equal mb-3"><section class="exec-card"><div class="exec-card-head"><div class="exec-card-title">💰 Evolución financiera · 12 meses</div></div><div class="chart-wrap"><canvas id="biFinanceChart"></canvas></div></section><section class="exec-card"><div class="exec-card-head"><div class="exec-card-title">📄 Evolución de contratos</div></div><div class="chart-wrap"><canvas id="biContractsChart"></canvas></div></section></div>
-  <div class="exec-grid equal mb-3">
-    <section class="exec-card">
-      <div class="exec-card-head"><div class="exec-card-title">🧠 Ecosistema AQUO</div><a class="exec-link" href="{% url 'asistente_tecnico:admin' %}">Abrir panel →</a></div>
-      <div class="exec-card-body pt-2">
-        <div class="simple-list">
-          <a class="simple-row" href="{% url 'asistente_tecnico:admin' %}" style="text-decoration:none"><div class="simple-main"><div class="simple-title">Casos y recomendaciones</div><div class="simple-meta">Historial, resultados y rendimiento del asistente</div></div><span>→</span></a>
-          <a class="simple-row" href="{% url 'asistente_tecnico:cms_admin' %}" style="text-decoration:none"><div class="simple-main"><div class="simple-title">Aprendizaje y biblioteca</div><div class="simple-meta">Curso, contenidos y material audiovisual</div></div><span>→</span></a>
-        </div>
-      </div>
-    </section>
-  </div>
-  {% if not ciudad_obj %}<div class="exec-grid two mb-3"><section class="exec-card"><div class="exec-card-head"><div class="exec-card-title">🏙️ Rentabilidad por ciudad</div></div><div class="chart-wrap"><canvas id="biCitiesChart"></canvas></div></section><section class="exec-card"><div class="exec-card-head"><div class="exec-card-title">Ranking territorial</div></div><div class="exec-card-body pt-2"><div class="simple-list">{% for c in ranking_ciudades|slice:":8" %}<div class="simple-row"><div class="simple-main"><div class="simple-title">{{ forloop.counter }}. {{ c.nombre }}</div><div class="simple-meta">{{ c.contratos }} contratos · ticket ${{ c.ticket|floatformat:2 }} · margen {{ c.margen }}%</div></div><div class="simple-val">${{ c.utilidad|floatformat:0 }}<div class="simple-meta">utilidad base</div></div></div>{% empty %}<div class="empty-state">Aún no hay ciudades con contratos activos.</div>{% endfor %}</div></div></section></div>{% endif %}
+  {% if not ciudad_obj %}
+  <section class="exec-card mb-3">
+    <div class="exec-card-head"><div class="exec-card-title">🏙️ Rentabilidad por ciudad</div><span class="small text-muted">Ranking por margen base</span></div>
+    <div class="exec-card-body">
+      <p class="small text-muted">Facturación contractual menos remuneración técnica asignada. No incluye químicos ni otros gastos. Participación sobre la facturación nacional de contratos activos.</p>
+      {% if ranking_ciudades %}
+      <div class="chart-wrap"><canvas id="biCitiesChart" aria-label="Comparación de ingresos, costo técnico y margen por ciudad" role="img"></canvas></div>
+      <div class="table-responsive mt-3"><table class="table table-sm align-middle mb-0" style="font-size:.8rem;white-space:nowrap">
+        <thead><tr><th>Ciudad</th><th class="text-end">Contratos</th><th class="text-end">Facturación</th><th class="text-end">Costo técnico</th><th class="text-end">Margen base</th><th class="text-end">Margen %</th><th class="text-end">Participación</th></tr></thead>
+        <tbody>{% for c in ranking_ciudades %}<tr><th scope="row">{{ forloop.counter }}. <a href="?ciudad={{ c.id }}">{{ c.nombre }}</a></th><td class="text-end">{{ c.contratos }}</td><td class="text-end">${{ c.ingreso|floatformat:2 }}</td><td class="text-end">${{ c.costo|floatformat:2 }}</td><td class="text-end {% if c.utilidad < 0 %}profit-negative{% else %}profit-positive{% endif %}">${{ c.utilidad|floatformat:2 }}</td><td class="text-end">{{ c.margen|floatformat:1 }}%</td><td class="text-end">{{ c.participacion|floatformat:1 }}%</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="small text-muted mt-2 mb-0">La participación puede sumar menos del 100% si existen contratos sin ciudad activa asignada.</p>
+      {% else %}<div class="empty-state">Aún no hay ciudades con contratos activos.</div>{% endif %}
+    </div>
+  </section>
+  {% endif %}
 
   <div class="exec-grid kpis">
     <div class="exec-card kpi"><div class="exec-card-body"><div class="icon">💰</div><div class="label">Ingresos del mes</div><div class="value">${{ resumen_mes_actual.ingresos|floatformat:2 }}</div><div class="foot">{{ tendencia_ingresos_mes }} {{ variacion_ingresos_mes }}% vs. mes anterior</div></div></div>
@@ -160,7 +165,7 @@
     </section>
 
     <section class="exec-card">
-      <div class="exec-card-head"><div class="exec-card-title">📈 Margen operativo base</div><a class="exec-link" href="{% url 'contrato_list' %}">Ver contratos →</a></div>
+      <div class="exec-card-head"><div class="exec-card-title">📈 Margen operativo base</div><a class="exec-link" href="{% url 'dashboard' %}?detalle_margen=1&amp;ciudad={{ ciudad_dashboard }}">Ver informe →</a></div>
       <div class="exec-card-body pt-2">
         <div class="mini-stats">
           <div class="mini-stat"><strong>${{ ingreso_contratos_proyectado|floatformat:0 }}</strong><span>Ingreso mensual</span></div>
@@ -177,41 +182,11 @@
     </section>
   </div>
 
-  <div class="exec-grid equal section-space">
+  <div class="exec-grid section-space">
     <section class="exec-card">
       <div class="exec-card-head"><div class="exec-card-title">📦 Inventario crítico</div><a class="exec-link" href="{% url 'inventario' %}">Centro Logístico →</a></div>
       <div class="exec-card-body pt-2">
         {% if productos_criticos %}<div class="simple-list">{% for p in productos_criticos %}<div class="simple-row"><div class="simple-main"><div class="simple-title">{{ p.nombre }}</div><div class="simple-meta">Mínimo {{ p.stock_minimo|floatformat:"-3" }} {{ p.unidad_corta }}</div></div><div class="simple-val"><span class="pill {% if p.stock <= 0 %}red{% else %}yellow{% endif %}">{{ p.stock|floatformat:"-3" }} {{ p.unidad_corta }}</span></div></div>{% endfor %}</div>{% else %}<div class="empty-state">✅ No hay productos por debajo del stock mínimo.</div>{% endif %}
-      </div>
-    </section>
-
-    <section class="exec-card">
-      <div class="exec-card-head"><div class="exec-card-title">🧠 Asistente Técnico</div><a class="exec-link" href="{% url 'asistente_tecnico:admin' %}">Panel del Asistente →</a></div>
-      <div class="exec-card-body pt-2">
-        <div class="mini-stats">
-          <div class="mini-stat"><strong>{{ asistente_total_mes }}</strong><span>Casos del mes</span></div>
-          <div class="mini-stat"><strong>{{ asistente_tasa_exito }}%</strong><span>Éxito evaluado</span></div>
-          <div class="mini-stat"><strong>{{ asistente_pendientes }}</strong><span>Pendientes</span></div>
-        </div>
-        <div class="mt-3 d-flex gap-2 flex-wrap"><span class="pill green">{{ asistente_exitosos_mes }} exitosos</span><span class="pill red">{{ asistente_fallidos_mes }} fallidos</span><span class="pill blue">{{ asistente_pendientes }} por evaluar</span></div>
-        <p class="small text-muted mt-3 mb-0">El Asistente mantiene su historial independiente y estas métricas miden la efectividad de sus recomendaciones.</p>
-      </div>
-    </section>
-  </div>
-
-  <div class="exec-grid equal section-space">
-    <section class="exec-card">
-      <div class="exec-card-head"><div class="exec-card-title">📄 Contratos y crecimiento</div><a class="exec-link" href="{% url 'contrato_list' %}">Contratos →</a></div>
-      <div class="exec-card-body pt-2">
-        <div class="mini-stats"><div class="mini-stat"><strong>{{ total_contratos_activos }}</strong><span>Activos</span></div><div class="mini-stat"><strong>{{ clientes_nuevos_mes }}</strong><span>Clientes nuevos</span></div><div class="mini-stat"><strong>{{ contratos_recuperados_mes }}</strong><span>♻️ Recuperados este mes</span></div><div class="mini-stat"><strong>{{ total_contratos_por_revisar }}</strong><span>Por revisar</span></div></div>
-        {% if contratos_por_revisar %}<div class="simple-list mt-2">{% for c in contratos_por_revisar|slice:":4" %}<div class="simple-row"><div class="simple-main"><div class="simple-title">{{ c.cliente }}</div><div class="simple-meta">Programado hasta: {% if c.programado_hasta %}{{ c.programado_hasta|date:"d/m/Y" }}{% else %}Sin programación{% endif %}</div></div><a class="exec-link" href="{% url 'contrato_detalle' c.pk %}">Abrir</a></div>{% endfor %}</div>{% endif %}
-      </div>
-    </section>
-
-    <section class="exec-card">
-      <div class="exec-card-head"><div class="exec-card-title">🕘 Actividad reciente</div><a class="exec-link" href="{% url 'actividad_historial' %}">Ver historial →</a></div>
-      <div class="exec-card-body pt-2">
-        {% if actividades_recientes %}<div class="simple-list">{% for a in actividades_recientes %}<div class="simple-row"><div class="simple-main"><div class="simple-title">{{ a.titulo|default:"Actividad del sistema" }}</div><div class="simple-meta">{% if a.user %}{{ a.user.username }} · {% endif %}{{ a.creada_en|date:"d/m H:i" }}</div></div></div>{% endfor %}</div>{% else %}<div class="empty-state">Aún no hay actividad reciente para mostrar.</div>{% endif %}
       </div>
     </section>
   </div>
@@ -224,7 +199,7 @@
   const common={responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{position:'bottom'}}};
   const f=document.getElementById('biFinanceChart'); if(f)new Chart(f,{type:'line',data:{labels:fin.labels,datasets:[{label:'Ingresos',data:fin.ingresos,tension:.32},{label:'Egresos',data:fin.egresos,tension:.32},{label:'Utilidad',data:fin.utilidad,tension:.32}]},options:common});
   const c=document.getElementById('biContractsChart'); if(c)new Chart(c,{type:'line',data:{labels:con.labels,datasets:[{label:'Contratos activos',data:con.activos,tension:.32},{label:'Altas',data:con.altas,tension:.32},{label:'Bajas',data:con.bajas,tension:.32}]},options:common});
-  const x=document.getElementById('biCitiesChart'); if(x)new Chart(x,{type:'bar',data:{labels:ciu.labels,datasets:[{label:'Utilidad base $',data:ciu.utilidad},{label:'Margen %',data:ciu.margen}]},options:common});
+  const x=document.getElementById('biCitiesChart'); if(x)new Chart(x,{type:'bar',data:{labels:ciu.labels,datasets:[{label:'Facturación $',data:ciu.ingreso,backgroundColor:'#0865d9'},{label:'Costo técnico $',data:ciu.costo,backgroundColor:'#94a3b8'},{label:'Margen base $',data:ciu.utilidad,backgroundColor:'#14845f'}]},options:common});
 })();
 (function(){
   const finance = {{ grafico_tendencia_financiera|safe }};

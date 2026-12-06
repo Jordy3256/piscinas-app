@@ -5,7 +5,8 @@ from django.utils import timezone
 
 from dashboard.models import Notificacion
 from finanzas.alertas_financieras import generar_alertas_financieras, _usuarios_admin
-from finanzas.models import Factura
+from finanzas.models import Factura, AvisoFacturacion
+from finanzas.facturacion_externa import avisos_que_deben_alertar, filtrar_avisos_alertables
 
 
 class Command(BaseCommand):
@@ -16,12 +17,20 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         # Las alertas individuales se mantienen dentro de la aplicación.
-        generar_alertas_financieras(enviar_push=False)
         hoy = timezone.localdate()
-        facturas = Factura.objects.exclude(estado=Factura.ESTADO_ANULADA).select_related('cliente')
-        vencidos = hoy_cobros = facturas_pendientes = 0
+        if options['dry_run']:
+            # Solo lectura: no materializa avisos ni modifica la campana.
+            avisos = filtrar_avisos_alertables(
+                AvisoFacturacion.objects.select_related('contrato').filter(
+                    estado=AvisoFacturacion.ESTADO_PENDIENTE), hoy=hoy)
+        else:
+            avisos = avisos_que_deben_alertar(hoy=hoy)
+            generar_alertas_financieras(enviar_push=False, avisos_facturacion=avisos)
+        facturas = Factura.objects.exclude(estado=Factura.ESTADO_ANULADA).select_related('cliente').prefetch_related('pagos')
+        vencidos = hoy_cobros = 0
+        facturas_pendientes = len(avisos)
         saldo_vencido = saldo_hoy = 0
-        for factura in facturas.iterator():
+        for factura in facturas.iterator(chunk_size=200):
             if factura.saldo > 0:
                 if factura.fecha_vencimiento < hoy:
                     vencidos += 1
@@ -29,10 +38,6 @@ class Command(BaseCommand):
                 elif (factura.fecha_cobro_desde or factura.fecha_vencimiento) <= hoy <= factura.fecha_vencimiento:
                     hoy_cobros += 1
                     saldo_hoy += factura.saldo
-            if (factura.requiere_factura and not factura.factura_enviada
-                    and factura.fecha_facturacion_programada
-                    and factura.fecha_facturacion_programada <= hoy):
-                facturas_pendientes += 1
         titulo = '💰 AQUO 360 · Resumen financiero'
         mensaje = (f'🔴 {vencidos} cobros vencidos (${saldo_vencido:.2f}) · '
                    f'🟠 {hoy_cobros} por cobrar (${saldo_hoy:.2f}) · '

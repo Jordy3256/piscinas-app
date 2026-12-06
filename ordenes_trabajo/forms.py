@@ -14,13 +14,14 @@ class OrdenTrabajoForm(forms.ModelForm):
             "origen", "tipo", "cliente", "contrato",
             "nombre_contacto", "telefono", "ciudad", "sector_urbanizacion", "direccion", "enlace_google_maps",
             "fecha", "hora", "trabajador", "titulo", "observaciones_admin",
-            "cortesia", "valor_cliente", "pago_trabajador",
+            "nota_informativa",
         ]
         widgets = {
             "fecha": forms.DateInput(attrs={"type": "date"}),
             "hora": forms.TimeInput(attrs={"type": "time"}),
             "direccion": forms.Textarea(attrs={"rows": 2}),
             "observaciones_admin": forms.Textarea(attrs={"rows": 3}),
+            "nota_informativa": forms.Textarea(attrs={"rows": 3}),
         }
 
     def __init__(self, *args, contrato_inicial=None, **kwargs):
@@ -80,10 +81,4 @@ class OrdenTrabajoForm(forms.ModelForm):
             cleaned["contrato"] = None
         if origen == "puntual" and not (cleaned.get("nombre_contacto") or "").strip():
             self.add_error("nombre_contacto", "Indica el nombre de la persona o cliente.")
-        if cleaned.get("valor_cliente") is not None and cleaned["valor_cliente"] < 0:
-            self.add_error("valor_cliente", "El importe no puede ser negativo.")
-        if cleaned.get("pago_trabajador") is not None and cleaned["pago_trabajador"] < 0:
-            self.add_error("pago_trabajador", "El importe no puede ser negativo.")
-        if cleaned.get("cortesia"):
-            cleaned["valor_cliente"] = None
         return cleaned

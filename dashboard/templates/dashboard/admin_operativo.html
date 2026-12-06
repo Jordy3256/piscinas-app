@@ -602,9 +602,9 @@
     </div>
 
     <div class="op-kpi-strip mb-3">
-      <div><span>Programados</span><strong class="text-primary">{{ total_resumen_dia }}</strong></div>
-      <div><span>Realizados</span><strong class="text-success">{{ realizados_resumen_dia }}</strong></div>
-      <div><span>Pendientes</span><strong class="text-warning">{{ pendientes_resumen_dia }}</strong></div>
+      <a href="{{ enlaces_estado_dia.programados }}" class="btn btn-outline-primary text-decoration-none {% if estado_dia == 'programados' %}active{% endif %}" aria-pressed="{% if estado_dia == 'programados' %}true{% else %}false{% endif %}"><span>Programados</span> <strong class="fs-5">{{ total_resumen_dia }}</strong></a>
+      <a href="{{ enlaces_estado_dia.realizado }}" class="btn btn-outline-success text-decoration-none {% if estado_dia == 'realizado' %}active{% endif %}" aria-pressed="{% if estado_dia == 'realizado' %}true{% else %}false{% endif %}"><span>Realizados</span> <strong class="fs-5">{{ realizados_resumen_dia }}</strong></a>
+      <a href="{{ enlaces_estado_dia.pendiente }}" class="btn btn-outline-warning text-decoration-none {% if estado_dia == 'pendiente' %}active{% endif %}" aria-pressed="{% if estado_dia == 'pendiente' %}true{% else %}false{% endif %}"><span>Pendientes</span> <strong class="fs-5">{{ pendientes_resumen_dia }}</strong></a>
       <div><span>Sin asignar</span><strong class="{% if sin_asignar_resumen_dia %}text-danger{% endif %}">{{ sin_asignar_resumen_dia }}</strong></div>
     </div>
 
@@ -745,7 +745,7 @@
                 {% if bloque.items %}
                   {% for m in bloque.items %}
                     <div class="agenda-item {% if m.estado == 'realizado' %}realizado{% elif m.estado == 'cancelado' %}cancelado{% elif m.estado == 'pendiente' and m.fecha < hoy %}atrasado{% else %}pendiente{% endif %}">
-                      <div class="agenda-item-title">{{ m.cliente }}</div>
+                      <div class="agenda-item-title">{{ m.cliente }}{% if m.es_orden %} · {{ m.tipo_actividad }}{% endif %}</div>
                       <div class="agenda-item-meta">
                         {{ m.contrato }}
                       </div>
@@ -759,7 +759,7 @@
                         {% elif m.estado == "cancelado" %}
                           <span class="badge text-bg-secondary">Cancelado</span>
                         {% else %}
-                          <span class="badge text-bg-warning">Pendiente</span>
+                          <span class="badge text-bg-warning">{% if m.es_orden %}{{ m.estado_actividad }}{% else %}Pendiente{% endif %}</span>
                         {% endif %}
 
                         {% if m.estado == "pendiente" and m.fecha < hoy %}
@@ -772,10 +772,10 @@
                       </div>
 
                       <div class="d-grid gap-1">
-                        <a class="btn btn-outline-primary btn-sm" href="/dashboard/mantenimientos/{{ m.id }}/">
+                        <a class="btn btn-outline-primary btn-sm" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
                           Ver detalle
                         </a>
-                        <a class="btn btn-outline-dark btn-sm" href="/dashboard/operativo/asignar/{{ m.id }}/">
+                        <a class="btn btn-outline-dark btn-sm" href="{% if m.es_orden %}{% url 'ordenes_trabajo:editar' m.id %}{% else %}/dashboard/operativo/asignar/{{ m.id }}/{% endif %}">
                           👷 Asignar/Reasignar
                         </a>
                       </div>
@@ -907,20 +907,11 @@
     </div>
 
     <div class="vstack gap-2">
-      <div class="op-soft-box">
-        <div class="small-label">Programados · día seleccionado</div>
-        <div class="big-number text-primary">{{ total_resumen_dia }}</div>
-      </div>
+      <a href="{{ enlaces_estado_dia.programados }}" class="btn btn-outline-primary text-decoration-none {% if estado_dia == 'programados' %}active{% endif %}" aria-pressed="{% if estado_dia == 'programados' %}true{% else %}false{% endif %}"><span>Programados</span> <strong class="fs-5">{{ total_resumen_dia }}</strong></a>
 
-      <div class="op-soft-box">
-        <div class="small-label">Realizados · día seleccionado</div>
-        <div class="big-number text-success">{{ realizados_resumen_dia }}</div>
-      </div>
+      <a href="{{ enlaces_estado_dia.realizado }}" class="btn btn-outline-success text-decoration-none {% if estado_dia == 'realizado' %}active{% endif %}" aria-pressed="{% if estado_dia == 'realizado' %}true{% else %}false{% endif %}"><span>Realizados</span> <strong class="fs-5">{{ realizados_resumen_dia }}</strong></a>
 
-      <div class="op-soft-box">
-        <div class="small-label">Pendientes · día seleccionado</div>
-        <div class="big-number text-warning">{{ pendientes_resumen_dia }}</div>
-      </div>
+      <a href="{{ enlaces_estado_dia.pendiente }}" class="btn btn-outline-warning text-decoration-none {% if estado_dia == 'pendiente' %}active{% endif %}" aria-pressed="{% if estado_dia == 'pendiente' %}true{% else %}false{% endif %}"><span>Pendientes</span> <strong class="fs-5">{{ pendientes_resumen_dia }}</strong></a>
 
       <div class="op-soft-box">
         <div class="small-label">Atrasados sin asignar</div>
@@ -1012,7 +1003,7 @@
             <div class="card-body">
               <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
                 <div class="flex-grow-1">
-                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="/dashboard/mantenimientos/{{ m.id }}/">{{ m.cliente.nombre }}</a></div>
+                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">{{ m.cliente.nombre }}{% if m.es_orden %} · {{ m.tipo_actividad }}{% endif %}</a></div>
                   <div class="text-muted small mt-1">
                     {% include "dashboard/includes/ubicacion_contrato.html" with contrato=m.contrato %}<span class="op-visit-date"><i class="bi bi-calendar3"></i> {{ m.fecha|date:"d/m/Y" }} · {{ m.contrato.get_frecuencia_display|default:"Visita programada" }}</span>{% if m.estado == "realizado" and m.realizado_en %}<br>✅ Fecha real: {{ m.realizado_en|date:"d/m/Y H:i" }}{% endif %}
                   </div>
@@ -1020,7 +1011,7 @@
 
                 <div class="d-flex gap-2 flex-wrap">
                   <span class="badge text-bg-danger">Atrasado</span>
-                  <span class="badge text-bg-warning">Pendiente</span>
+                  <span class="badge text-bg-warning">{% if m.es_orden %}{{ m.estado_actividad }}{% else %}Pendiente{% endif %}</span>
                   {% if not m.trabajadores.all %}
                     <span class="badge text-bg-dark">SIN ASIGNAR</span>
                   {% endif %}
@@ -1037,14 +1028,14 @@
               </div>
 
               <div class="mt-3 d-grid d-md-flex gap-2 mobile-op-actions">
-                <a class="btn btn-sm btn-outline-primary" href="/dashboard/mantenimientos/{{ m.id }}/">
+                <a class="btn btn-sm btn-outline-primary" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
                   Ver detalle
                 </a>
 
-                <a class="btn btn-sm btn-outline-dark" href="/dashboard/operativo/asignar/{{ m.id }}/">
+                <a class="btn btn-sm btn-outline-dark" href="{% if m.es_orden %}{% url 'ordenes_trabajo:editar' m.id %}{% else %}/dashboard/operativo/asignar/{{ m.id }}/{% endif %}">
                   👷 Asignar/Reasignar
                 </a>
-                {% if m.estado == "pendiente" %}
+                {% if m.estado == "pendiente" and not m.es_orden %}
                 <details class="d-inline-block">
                   <summary class="btn btn-sm btn-outline-danger">🚫 Cancelar visita</summary>
                   <form method="post" action="{% url 'mantenimiento_cancelar' m.id %}" class="border rounded-3 bg-white p-2 mt-2" style="min-width:280px">
@@ -1072,7 +1063,7 @@
 <div class="card shadow-sm mb-3 border-primary mobile-op-card op-maint-card">
   <div class="card-body">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-      <div class="op-section-title">📌 {{ etiqueta_periodo }}</div>
+      <div id="listado-dia" class="op-section-title">📌 {{ etiqueta_periodo }}</div>
       <a class="btn btn-outline-primary btn-sm w-100 w-md-auto" href="/dashboard/mantenimientos/historial/{% if q %}?q={{ q|urlencode }}{% endif %}">
         Ver historial relacionado
       </a>
@@ -1085,7 +1076,7 @@
             <div class="card-body">
               <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
                 <div class="flex-grow-1">
-                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="/dashboard/mantenimientos/{{ m.id }}/">{{ m.cliente.nombre }}</a></div>
+                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">{{ m.cliente.nombre }}{% if m.es_orden %} · {{ m.tipo_actividad }}{% endif %}</a></div>
                   <div class="text-muted small mt-1">
                     {% include "dashboard/includes/ubicacion_contrato.html" with contrato=m.contrato %}<span class="op-visit-date"><i class="bi bi-calendar3"></i> {{ m.fecha|date:"d/m/Y" }} · {{ m.contrato.get_frecuencia_display|default:"Visita programada" }}</span>{% if m.estado == "realizado" and m.realizado_en %}<br>✅ Fecha real: {{ m.realizado_en|date:"d/m/Y H:i" }}{% endif %}
                   </div>
@@ -1100,7 +1091,7 @@
                   {% elif m.estado == "cancelado" %}
                     <span class="badge text-bg-secondary">Cancelado</span>
                   {% else %}
-                    <span class="badge text-bg-warning">Pendiente</span>
+                    <span class="badge text-bg-warning">{% if m.es_orden %}{{ m.estado_actividad }}{% else %}Pendiente{% endif %}</span>
                   {% endif %}
                   {% if not m.trabajadores.all %}
                     <span class="badge text-bg-dark">SIN ASIGNAR</span>
@@ -1118,14 +1109,14 @@
               </div>
 
               <div class="mt-3 d-grid d-md-flex gap-2 mobile-op-actions">
-                <a class="btn btn-sm btn-outline-primary" href="/dashboard/mantenimientos/{{ m.id }}/">
+                <a class="btn btn-sm btn-outline-primary" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
                   Ver detalle
                 </a>
 
-                <a class="btn btn-sm btn-outline-dark" href="/dashboard/operativo/asignar/{{ m.id }}/">
+                <a class="btn btn-sm btn-outline-dark" href="{% if m.es_orden %}{% url 'ordenes_trabajo:editar' m.id %}{% else %}/dashboard/operativo/asignar/{{ m.id }}/{% endif %}">
                   👷 Asignar/Reasignar
                 </a>
-                {% if m.estado == "pendiente" %}
+                {% if m.estado == "pendiente" and not m.es_orden %}
                 <details class="d-inline-block">
                   <summary class="btn btn-sm btn-outline-danger">🚫 Cancelar visita</summary>
                   <form method="post" action="{% url 'mantenimiento_cancelar' m.id %}" class="border rounded-3 bg-white p-2 mt-2" style="min-width:280px">
@@ -1177,7 +1168,7 @@
             <div class="card-body">
               <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
                 <div class="flex-grow-1">
-                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="/dashboard/mantenimientos/{{ m.id }}/">{{ m.cliente.nombre }}</a></div>
+                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">{{ m.cliente.nombre }}{% if m.es_orden %} · {{ m.tipo_actividad }}{% endif %}</a></div>
                   <div class="text-muted small mt-1">
                     {% include "dashboard/includes/ubicacion_contrato.html" with contrato=m.contrato %}<span class="op-visit-date"><i class="bi bi-calendar3"></i> {{ m.fecha|date:"d/m/Y" }} · {{ m.contrato.get_frecuencia_display|default:"Visita programada" }}</span>{% if m.estado == "realizado" and m.realizado_en %}<br>✅ Fecha real: {{ m.realizado_en|date:"d/m/Y H:i" }}{% endif %}
                   </div>
@@ -1201,14 +1192,14 @@
               </div>
 
               <div class="mt-3 d-grid d-md-flex gap-2 mobile-op-actions">
-                <a class="btn btn-sm btn-outline-primary" href="/dashboard/mantenimientos/{{ m.id }}/">
+                <a class="btn btn-sm btn-outline-primary" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
                   Ver detalle
                 </a>
 
-                <a class="btn btn-sm btn-outline-dark" href="/dashboard/operativo/asignar/{{ m.id }}/">
+                <a class="btn btn-sm btn-outline-dark" href="{% if m.es_orden %}{% url 'ordenes_trabajo:editar' m.id %}{% else %}/dashboard/operativo/asignar/{{ m.id }}/{% endif %}">
                   👷 Asignar/Reasignar
                 </a>
-                {% if m.estado == "pendiente" %}
+                {% if m.estado == "pendiente" and not m.es_orden %}
                 <details class="d-inline-block">
                   <summary class="btn btn-sm btn-outline-danger">🚫 Cancelar visita</summary>
                   <form method="post" action="{% url 'mantenimiento_cancelar' m.id %}" class="border rounded-3 bg-white p-2 mt-2" style="min-width:280px">

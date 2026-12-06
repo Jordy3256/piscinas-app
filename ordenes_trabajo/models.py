@@ -60,6 +60,7 @@ class OrdenTrabajo(models.Model):
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default="pendiente", db_index=True)
 
     titulo = models.CharField(max_length=160, blank=True, default="")
+    nota_informativa = models.TextField(blank=True, default="")
     observaciones_admin = models.TextField(blank=True, default="")
     reporte_trabajador = models.TextField(blank=True, default="")
     resultado_reportado = models.CharField(max_length=20, blank=True, default="", choices=[("realizado", "Realizado"), ("no_realizado", "No realizado")])
@@ -107,6 +108,12 @@ class OrdenTrabajo(models.Model):
     def descripcion_corta(self):
         return self.titulo or (self.tipo.nombre if self.tipo_id else "Orden de trabajo")
 
+    datos_piscina = models.JSONField(default=dict, blank=True)
+
+    @property
+    def es_servicio_piscina(self):
+        return self.tipo.nombre.strip().casefold().startswith(("mantenimiento", "tratamiento de choque"))
+
     @property
     def es_facturable(self):
         return not self.cortesia and self.valor_cliente is not None and self.valor_cliente > Decimal("0")
@@ -132,6 +139,7 @@ class FotoOrdenTrabajo(models.Model):
     TIPO_CHOICES = [
         ("antes", "Antes"),
         ("durante", "Durante"),
+        ("medicion", "Medición pH y cloro"),
         ("despues", "Después"),
         ("otro", "Otro"),
     ]
