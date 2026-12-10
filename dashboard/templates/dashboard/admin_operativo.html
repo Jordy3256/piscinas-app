@@ -172,12 +172,6 @@
     color: var(--op-primary);
   }
 
-  .op-grid-top {
-    display: grid;
-    grid-template-columns: minmax(0, 1.18fr) minmax(240px, .82fr);
-    gap: .85rem;
-  }
-
   .op-soft-box {
     border: 1px solid var(--op-border);
     border-radius: 17px;
@@ -449,35 +443,6 @@
     margin-bottom: .45rem;
   }
 
-  .agenda-week-summary {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(120px, 1fr));
-    gap: .65rem;
-    margin-bottom: 1rem;
-  }
-
-  .agenda-week-box {
-    padding: .85rem;
-    border: 1px solid var(--op-border);
-    border-radius: 15px;
-    background: linear-gradient(145deg, #fff, #fafcff);
-  }
-
-  .agenda-week-box .label {
-    color: var(--op-muted);
-    font-size: .75rem;
-    font-weight: 700;
-  }
-
-  .agenda-week-box .value {
-    margin-top: .2rem;
-    color: var(--op-dark);
-    font-size: 1.4rem;
-    font-weight: 850;
-    letter-spacing: -.03em;
-    line-height: 1.05;
-  }
-
   .operativo-page .badge {
     border-radius: 999px;
     padding: .52em .72em;
@@ -485,16 +450,6 @@
 
   .operativo-page .btn {
     font-weight: 750;
-  }
-
-  @media (max-width: 991.98px) {
-    .op-grid-top {
-      grid-template-columns: 1fr;
-    }
-
-    .agenda-week-summary {
-      grid-template-columns: repeat(2, minmax(120px, 1fr));
-    }
   }
 
   @media (max-width: 767.98px) {
@@ -568,11 +523,11 @@
 
   .op-compact-head{background:#fff;border:1px solid #e7edf5;border-radius:22px;padding:18px 20px;box-shadow:0 8px 24px rgba(15,43,78,.05)}
   .op-compact-title{font-size:1.65rem;font-weight:800;color:#14243b}
-  .op-kpi-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-  .op-kpi-strip>div{background:#f7f9fc;border:1px solid #e8edf4;border-radius:14px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-  .op-kpi-strip span{font-size:.78rem;color:#718096;font-weight:700}.op-kpi-strip strong{font-size:1.35rem}
+  .op-kpi-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+  .op-kpi-strip>a{border-radius:14px;padding:8px 11px;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px}
+  .op-kpi-strip span{font-size:.78rem;font-weight:700}.op-kpi-strip strong{font-size:1.35rem}
   .op-quick-links .btn{border-radius:10px}
-  @media(max-width:767px){.op-compact-head{padding:14px}.op-kpi-strip{grid-template-columns:repeat(2,1fr)}.op-kpi-strip>div{padding:9px 11px}.op-compact-title{font-size:1.4rem}}
+  @media(max-width:767px){.op-compact-head{padding:14px}.op-kpi-strip{grid-template-columns:repeat(2,1fr)}.op-kpi-strip>a{padding:8px 10px}.op-compact-title{font-size:1.4rem}}
   .op-client-name{font-size:1.06rem;line-height:1.3;overflow-wrap:anywhere}
   .op-client-name a{color:#152b48!important}
   .op-visit-date{display:block;margin-top:.55rem;color:#697b92;font-size:.81rem}
@@ -588,16 +543,12 @@
       <div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <h1 class="op-compact-title mb-0">Operativo</h1>
-          <span class="op-chip">{{ fecha_resumen|date:"d/m/Y" }}</span>
           <span class="op-chip">{{ cumplimiento_resumen_dia|floatformat:0 }}% completado</span>
-          {% if total_atrasados_reales %}<a class="op-chip text-decoration-none" href="/dashboard/operativo/?filtro=atrasados">🔴 {{ total_atrasados_reales }} atrasado{{ total_atrasados_reales|pluralize }}</a>{% endif %}
         </div>
-        <div class="op-subtitle mt-1">{{ fecha_resumen|date:"l, d \d\e F \d\e Y"|capfirst }}</div>
+        <div class="op-subtitle mt-1">{% if etiqueta_analisis %}{{ etiqueta_analisis }}{% else %}{{ fecha_resumen|date:"l, d \d\e F \d\e Y"|capfirst }}{% endif %}</div>
       </div>
       <div class="d-flex flex-wrap gap-2">
-        <a class="btn btn-primary btn-sm" href="/dashboard/operativo/">Mantenimientos</a>
-        <a class="btn btn-outline-primary btn-sm" href="{% url 'ordenes_trabajo:lista' %}">Órdenes</a>
-        <a class="btn btn-outline-secondary btn-sm" href="{% url 'ordenes_trabajo:crear' %}">＋ Nueva visita / trabajo</a>
+        <a class="btn btn-primary btn-sm" href="{% url 'ordenes_trabajo:crear' %}">＋ Nueva visita / trabajo</a>
       </div>
     </div>
 
@@ -605,11 +556,17 @@
       <a href="{{ enlaces_estado_dia.programados }}" class="btn btn-outline-primary text-decoration-none {% if estado_dia == 'programados' %}active{% endif %}" aria-pressed="{% if estado_dia == 'programados' %}true{% else %}false{% endif %}"><span>Programados</span> <strong class="fs-5">{{ total_resumen_dia }}</strong></a>
       <a href="{{ enlaces_estado_dia.realizado }}" class="btn btn-outline-success text-decoration-none {% if estado_dia == 'realizado' %}active{% endif %}" aria-pressed="{% if estado_dia == 'realizado' %}true{% else %}false{% endif %}"><span>Realizados</span> <strong class="fs-5">{{ realizados_resumen_dia }}</strong></a>
       <a href="{{ enlaces_estado_dia.pendiente }}" class="btn btn-outline-warning text-decoration-none {% if estado_dia == 'pendiente' %}active{% endif %}" aria-pressed="{% if estado_dia == 'pendiente' %}true{% else %}false{% endif %}"><span>Pendientes</span> <strong class="fs-5">{{ pendientes_resumen_dia }}</strong></a>
-      <div><span>Sin asignar</span><strong class="{% if sin_asignar_resumen_dia %}text-danger{% endif %}">{{ sin_asignar_resumen_dia }}</strong></div>
+      <a href="{{ enlaces_estado_dia.sin_asignar }}" class="btn btn-outline-dark text-decoration-none {% if estado_dia == 'sin_asignar' %}active{% endif %}" aria-pressed="{% if estado_dia == 'sin_asignar' %}true{% else %}false{% endif %}"><span>Sin asignar</span><strong>{{ sin_asignar_resumen_dia }}</strong></a>
+      <a href="{{ enlaces_estado_dia.atrasados }}" class="btn btn-outline-danger text-decoration-none {% if estado_dia == 'atrasados' %}active{% endif %}" aria-pressed="{% if estado_dia == 'atrasados' %}true{% else %}false{% endif %}"><span>Atrasados</span><strong>{{ atrasados_resumen_dia }}</strong></a>
     </div>
 
     <form class="row g-2 align-items-end" method="get">
-      <input type="hidden" name="filtro" value="{{ modo_actual }}"><input type="hidden" name="anio_cal" value="{{ anio_cal }}"><input type="hidden" name="mes_cal" value="{{ mes_cal }}"><input type="hidden" name="vista" value="{{ vista_actual }}">{% if fecha_seleccionada_str %}<input type="hidden" name="fecha_seleccionada" value="{{ fecha_seleccionada_str }}">{% endif %}
+      <input type="hidden" name="anio_cal" value="{{ anio_cal }}">
+      <input type="hidden" name="mes_cal" value="{{ mes_cal }}">
+      <input type="hidden" name="vista" value="{{ vista_actual }}">
+      {% if estado_dia %}<input type="hidden" name="estado_dia" value="{{ estado_dia }}">{% endif %}
+      {% if fecha_seleccionada_str %}<input type="hidden" name="fecha_seleccionada" value="{{ fecha_seleccionada_str }}">{% endif %}
+      {% if periodo_tipo %}<input type="hidden" name="periodo" value="{{ periodo_tipo }}"><input type="hidden" name="periodo_fecha" value="{{ periodo_fecha_str }}"><input type="hidden" name="desde" value="{{ periodo_desde_str }}"><input type="hidden" name="hasta" value="{{ periodo_hasta_str }}">{% endif %}
       <div class="col-12 col-lg-4"><input type="text" class="form-control" name="q" value="{{ q }}" placeholder="Buscar cliente, sector, ciudad o trabajador"></div>
       <div class="col-6 col-lg-3"><select class="form-select" name="ciudad"><option value="">Todas las ciudades</option>{% for c in ciudades %}<option value="{{ c.nombre }}" {% if ciudad == c.nombre %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select></div>
       <div class="col-6 col-lg-3"><select class="form-select" name="trabajador"><option value="">Todos los trabajadores</option>{% for t in trabajadores_filtro %}<option value="{{ t.id }}" {% if trabajador_id == t.id|stringformat:"s" %}selected{% endif %}>{{ t.user.get_full_name|default:t.user.username }}</option>{% endfor %}</select></div>
@@ -617,55 +574,39 @@
     </form>
 
     <div class="d-flex flex-wrap gap-2 mt-2 op-quick-links">
-      <a class="btn btn-sm {% if not modo_actual and not fecha_seleccionada_str %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="/dashboard/operativo/?vista={{ vista_actual }}{% if q %}&q={{ q|urlencode }}{% endif %}">Hoy</a>
-      <a class="btn btn-sm {% if modo_actual == 'pendientes_hoy' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="/dashboard/operativo/?filtro=pendientes_hoy&anio_cal={{ anio_cal }}&mes_cal={{ mes_cal }}&vista={{ vista_actual }}">Pendientes hoy</a>
-      <a class="btn btn-sm {% if modo_actual == 'sin_asignar' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="/dashboard/operativo/?filtro=sin_asignar&anio_cal={{ anio_cal }}&mes_cal={{ mes_cal }}&vista={{ vista_actual }}">Sin asignar</a>
-      <a class="btn btn-sm {% if modo_actual == 'atrasados' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="/dashboard/operativo/?filtro=atrasados&anio_cal={{ anio_cal }}&mes_cal={{ mes_cal }}&vista={{ vista_actual }}">Atrasados</a>
-      <button type="button" class="btn btn-sm btn-outline-primary" id="toggleAdminPlanning">📅 Calendario / programación</button>
-      <a class="btn btn-sm btn-outline-secondary" href="/dashboard/mantenimientos/historial/">Historial</a>
+      {% if vista_actual == 'agenda' %}
+        <a class="btn btn-sm btn-outline-primary" href="{% querystring vista='calendario' %}">📅 Calendario mensual</a>
+      {% else %}
+        <a class="btn btn-sm btn-outline-primary" href="{% querystring vista='agenda' %}">🗓 Agenda semanal</a>
+      {% endif %}
     </div>
   </section>
 
-  <div class="admin-planning-panel d-none">
-    <div class="card shadow-sm mb-3 op-card-compact border-primary-subtle"><div class="card-body">
-      <div class="op-section-title mb-2">📊 Análisis</div>
-      <form method="get" class="row g-2 align-items-end" id="periodoOperativoForm">
+  <details class="card shadow-sm mb-3 op-card-compact border-primary-subtle p-3"{% if seleccion_inicio %} open{% endif %}>
+      <summary class="op-section-title">📊 Análisis por período</summary>
+      <form method="get" class="row g-2 align-items-end mt-2" id="periodoOperativoForm">
+        <input type="hidden" name="vista" value="{{ vista_actual }}">
+        <input type="hidden" name="anio_cal" value="{{ anio_cal }}">
+        <input type="hidden" name="mes_cal" value="{{ mes_cal }}">
         <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="ciudad" value="{{ ciudad }}"><input type="hidden" name="trabajador" value="{{ trabajador_id }}">
         <div class="col-12 col-md-3"><select class="form-select" name="periodo" id="periodoTipo"><option value="dia" {% if periodo_tipo == 'dia' %}selected{% endif %}>Día</option><option value="semana" {% if periodo_tipo == 'semana' %}selected{% endif %}>Semana</option><option value="mes" {% if periodo_tipo == 'mes' %}selected{% endif %}>Mes</option><option value="rango" {% if periodo_tipo == 'rango' %}selected{% endif %}>Rango específico</option></select></div>
-        <div class="col-12 col-md-4" id="periodoFechaWrap"><input class="form-control" type="date" name="periodo_fecha" value="{{ periodo_fecha_str|default:hoy|date:'Y-m-d' }}"></div>
+        <div class="col-12 col-md-4" id="periodoFechaWrap"><input class="form-control" type="date" name="periodo_fecha" value="{{ periodo_fecha_str }}"></div>
         <div class="col-6 col-md-2 periodo-rango"><input class="form-control" type="date" name="desde" value="{{ periodo_desde_str }}"></div><div class="col-6 col-md-2 periodo-rango"><input class="form-control" type="date" name="hasta" value="{{ periodo_hasta_str }}"></div>
         <div class="col-12 col-md"><button class="btn btn-primary w-100" type="submit">Analizar</button></div>
       </form>
-    </div></div>
-    <div class="card shadow-sm mb-3 op-card-compact"><div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2"><strong>Vista de programación</strong><div class="btn-group"><a href="/dashboard/operativo/?vista=calendario&anio_cal={{ anio_cal }}&mes_cal={{ mes_cal }}" class="btn {% if vista_actual != 'agenda' %}btn-primary{% else %}btn-outline-primary{% endif %}">📅 Calendario</a><a href="/dashboard/operativo/?vista=agenda&anio_cal={{ anio_cal }}&mes_cal={{ mes_cal }}" class="btn {% if vista_actual == 'agenda' %}btn-primary{% else %}btn-outline-primary{% endif %}">🗓 Agenda semanal</a></div></div></div>
-  </div>
+  </details>
 
 {% if seleccion_inicio and seleccion_fin %}
 <div class="card shadow-sm mb-3 op-card-compact border-primary">
- <div class="card-body"><div class="d-flex justify-content-between flex-wrap gap-2 mb-3"><div><div class="op-section-title">Análisis · {{ etiqueta_periodo }}</div><div class="op-subtitle">El resumen y la lista corresponden exclusivamente al período seleccionado.</div></div><span class="op-chip">{{ kpi_seleccion.cumplimiento|floatformat:1 }}% cumplimiento</span></div>
- <div class="row g-2 mb-3"><div class="col-4"><div class="op-soft-box"><div class="small-label">Asignados</div><div class="big-number">{{ kpi_seleccion.total }}</div></div></div><div class="col-4"><div class="op-soft-box"><div class="small-label">Realizados</div><div class="big-number text-success">{{ kpi_seleccion.realizados }}</div></div></div><div class="col-4"><div class="op-soft-box"><div class="small-label">Pendientes</div><div class="big-number text-warning">{{ kpi_seleccion.pendientes }}</div></div></div></div>
+ <div class="card-body">
+ <div class="op-section-title">Resultados por trabajador</div>
+ <div class="op-subtitle mb-3">Los indicadores superiores y la lista corresponden al período seleccionado.</div>
  {% if trabajadores_periodo %}<div class="row g-2">{% for r in trabajadores_periodo %}<div class="col-12 col-lg-6"><div class="op-soft-box h-100"><div class="d-flex justify-content-between"><strong>{{ r.nombre }}</strong><strong>{{ r.cumplimiento|floatformat:1 }}%</strong></div><div class="small text-muted mt-1">{{ r.total }} mantenimientos · {{ r.realizados }} realizados · {{ r.pendientes }} pendientes</div><div class="progress mt-2" style="height:7px"><div class="progress-bar" style="width:{{ r.cumplimiento }}%"></div></div></div></div>{% endfor %}</div>{% endif %}
  </div>
 </div>
 {% endif %}
-{% if total_sin_asignar > 0 %}
-  <div class="alert alert-danger py-2 mb-3">
-    <div class="fw-semibold mb-2">
-      ⚠ Hay <strong>{{ total_sin_asignar }}</strong> mantenimientos sin trabajador asignado en los resultados actuales.
-    </div>
-    <div class="d-grid d-md-flex gap-2">
-      <a class="btn btn-sm btn-outline-danger" href="/dashboard/operativo/?filtro=sin_asignar&anio_cal={{ anio_cal }}&mes_cal={{ mes_cal }}&vista={{ vista_actual }}{% if q %}&q={{ q|urlencode }}{% endif %}">
-        Revisar
-      </a>
-      <a class="btn btn-sm btn-outline-dark" href="/dashboard/mantenimientos/historial/?estado=pendiente{% if q %}&q={{ q|urlencode }}{% endif %}">
-        Ver en historial
-      </a>
-    </div>
-  </div>
-{% endif %}
-
 {% if vista_actual == "agenda" %}
-  <div class="card shadow-sm mb-3 mobile-op-card op-card-compact admin-planning-panel d-none">
+  <div class="card shadow-sm mb-3 mobile-op-card op-card-compact">
     <div class="card-body">
       <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
         <div class="op-calendar-heading">
@@ -678,40 +619,17 @@
 
         <div class="d-grid d-md-flex gap-2 w-100 w-md-auto">
           <a class="btn btn-outline-secondary btn-sm"
-             href="/dashboard/operativo/?vista=agenda&fecha_seleccionada={{ agenda_semana_anterior|date:'Y-m-d' }}&anio_cal={{ agenda_semana_anterior.year }}&mes_cal={{ agenda_semana_anterior.month }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}">
+             href="{% querystring vista='agenda' fecha_seleccionada=agenda_semana_anterior|date:'Y-m-d' anio_cal=agenda_semana_anterior.year mes_cal=agenda_semana_anterior.month periodo=None periodo_fecha=None desde=None hasta=None %}">
             ← Semana anterior
           </a>
           <a class="btn btn-outline-primary btn-sm"
-             href="/dashboard/operativo/?vista=agenda&fecha_seleccionada={{ hoy|date:'Y-m-d' }}&anio_cal={{ hoy.year }}&mes_cal={{ hoy.month }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}">
+             href="{% querystring vista='agenda' fecha_seleccionada=None anio_cal=hoy.year mes_cal=hoy.month periodo=None periodo_fecha=None desde=None hasta=None %}">
             Hoy
           </a>
           <a class="btn btn-outline-secondary btn-sm"
-             href="/dashboard/operativo/?vista=agenda&fecha_seleccionada={{ agenda_semana_siguiente|date:'Y-m-d' }}&anio_cal={{ agenda_semana_siguiente.year }}&mes_cal={{ agenda_semana_siguiente.month }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}">
+             href="{% querystring vista='agenda' fecha_seleccionada=agenda_semana_siguiente|date:'Y-m-d' anio_cal=agenda_semana_siguiente.year mes_cal=agenda_semana_siguiente.month periodo=None periodo_fecha=None desde=None hasta=None %}">
             Semana siguiente →
           </a>
-        </div>
-      </div>
-
-      <div class="agenda-week-summary">
-        <div class="agenda-week-box">
-          <div class="label">Total semana</div>
-          <div class="value text-primary">{{ agenda_semanal.total_semana }}</div>
-        </div>
-        <div class="agenda-week-box">
-          <div class="label">Pendientes</div>
-          <div class="value text-warning">{{ agenda_semanal.total_pendientes }}</div>
-        </div>
-        <div class="agenda-week-box">
-          <div class="label">Realizados</div>
-          <div class="value text-success">{{ agenda_semanal.total_realizados }}</div>
-        </div>
-        <div class="agenda-week-box">
-          <div class="label">Atrasados</div>
-          <div class="value text-danger">{{ agenda_semanal.total_atrasados }}</div>
-        </div>
-        <div class="agenda-week-box">
-          <div class="label">Sin asignar</div>
-          <div class="value">{{ agenda_semanal.total_sin_asignar }}</div>
         </div>
       </div>
 
@@ -724,7 +642,7 @@
                 <div class="agenda-day-number">{{ dia.dia_numero }}</div>
               </div>
               <a class="btn btn-outline-primary btn-sm"
-                 href="/dashboard/operativo/?fecha_seleccionada={{ dia.fecha|date:'Y-m-d' }}&vista=agenda&anio_cal={{ dia.fecha.year }}&mes_cal={{ dia.fecha.month }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}">
+                 href="{% querystring vista='agenda' fecha_seleccionada=dia.fecha|date:'Y-m-d' anio_cal=dia.fecha.year mes_cal=dia.fecha.month periodo=None periodo_fecha=None desde=None hasta=None %}">
                 Ver día
               </a>
             </div>
@@ -792,7 +710,7 @@
     </div>
   </div>
 {% else %}
-  <div class="op-grid-top mb-3">
+  <div class="mb-3">
     <div class="card shadow-sm mobile-op-card op-card-compact">
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
@@ -818,13 +736,13 @@
           </div>
 
           <div class="d-grid d-md-flex gap-2 w-100 w-md-auto">
-            <a class="btn btn-outline-secondary btn-sm" href="?anio_cal={{ anio_cal_ant }}&mes_cal={{ mes_cal_ant }}&vista=calendario{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}{% if ver_mas_proximos %}&ver_mas_proximos=1{% endif %}">
+            <a class="btn btn-outline-secondary btn-sm" href="{% querystring vista='calendario' anio_cal=anio_cal_ant mes_cal=mes_cal_ant %}">
               ← Mes anterior
             </a>
-            <a class="btn btn-outline-primary btn-sm" href="?anio_cal={{ hoy.year }}&mes_cal={{ hoy.month }}&vista=calendario{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}{% if ver_mas_proximos %}&ver_mas_proximos=1{% endif %}">
+            <a class="btn btn-outline-primary btn-sm" href="{% querystring vista='calendario' anio_cal=hoy.year mes_cal=hoy.month fecha_seleccionada=None periodo=None periodo_fecha=None desde=None hasta=None %}">
               Hoy
             </a>
-            <a class="btn btn-outline-secondary btn-sm" href="?anio_cal={{ anio_cal_sig }}&mes_cal={{ mes_cal_sig }}&vista=calendario{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}{% if ver_mas_proximos %}&ver_mas_proximos=1{% endif %}">
+            <a class="btn btn-outline-secondary btn-sm" href="{% querystring vista='calendario' anio_cal=anio_cal_sig mes_cal=mes_cal_sig %}">
               Mes siguiente →
             </a>
           </div>
@@ -851,7 +769,7 @@
                   {% if dia.dia > 0 %}
                     <a
                       class="dia-link"
-                      href="/dashboard/operativo/?fecha_seleccionada={{ dia.fecha|date:'Y-m-d' }}&anio_cal={{ anio_cal }}&mes_cal={{ mes_cal }}&vista=calendario{% if q %}&q={{ q|urlencode }}{% endif %}{% if modo_actual %}&filtro={{ modo_actual }}{% endif %}{% if ver_mas_proximos %}&ver_mas_proximos=1{% endif %}"
+                      href="{% querystring fecha_seleccionada=dia.fecha|date:'Y-m-d' anio_cal=anio_cal mes_cal=mes_cal vista='calendario' periodo=None periodo_fecha=None desde=None hasta=None %}#listado-dia"
                     >
                       <div class="border dia-box {% if dia.es_hoy %}dia-hoy{% endif %}{% if fecha_seleccionada and dia.fecha == fecha_seleccionada %} dia-seleccionado{% endif %}">
                         <div class="d-flex justify-content-between align-items-center mb-1">
@@ -906,45 +824,12 @@
       </div>
     </div>
 
-    <div class="vstack gap-2">
-      <a href="{{ enlaces_estado_dia.programados }}" class="btn btn-outline-primary text-decoration-none {% if estado_dia == 'programados' %}active{% endif %}" aria-pressed="{% if estado_dia == 'programados' %}true{% else %}false{% endif %}"><span>Programados</span> <strong class="fs-5">{{ total_resumen_dia }}</strong></a>
-
-      <a href="{{ enlaces_estado_dia.realizado }}" class="btn btn-outline-success text-decoration-none {% if estado_dia == 'realizado' %}active{% endif %}" aria-pressed="{% if estado_dia == 'realizado' %}true{% else %}false{% endif %}"><span>Realizados</span> <strong class="fs-5">{{ realizados_resumen_dia }}</strong></a>
-
-      <a href="{{ enlaces_estado_dia.pendiente }}" class="btn btn-outline-warning text-decoration-none {% if estado_dia == 'pendiente' %}active{% endif %}" aria-pressed="{% if estado_dia == 'pendiente' %}true{% else %}false{% endif %}"><span>Pendientes</span> <strong class="fs-5">{{ pendientes_resumen_dia }}</strong></a>
-
-      <div class="op-soft-box">
-        <div class="small-label">Atrasados sin asignar</div>
-        <div class="big-number {% if sin_asignar_atrasados > 0 %}text-danger{% endif %}">{{ sin_asignar_atrasados }}</div>
-        <div class="mt-2 d-grid">
-          <a class="btn btn-sm btn-outline-danger" href="/dashboard/mantenimientos/historial/?estado=pendiente">
-            Historial pendientes
-          </a>
-        </div>
-      </div>
-
-      <div class="op-soft-box">
-        <div class="small-label">{{ etiqueta_periodo }} sin asignar</div>
-        <div class="big-number {% if sin_asignar_dia > 0 %}text-warning{% endif %}">{{ sin_asignar_dia }}</div>
-      </div>
-
-      <div class="op-soft-box">
-        <div class="small-label">Próximos sin asignar</div>
-        <div class="big-number">{{ sin_asignar_proximos }}</div>
-      </div>
-    </div>
   </div>
 {% endif %}
 
-<div class="card shadow-sm mb-3 mobile-op-card op-card-compact admin-planning-panel d-none">
-  <div class="card-body">
-    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-      <div class="op-section-title">👷 Resumen por trabajador</div>
-      <a class="btn btn-outline-secondary btn-sm w-100 w-md-auto" href="/dashboard/mantenimientos/historial/">
-        Ir al historial
-      </a>
-    </div>
-
+<details class="card shadow-sm mb-3 mobile-op-card op-card-compact p-3">
+  <summary class="op-section-title">👷 Resumen por trabajador</summary>
+  <div class="mt-2">
     {% if resumen_trabajadores %}
       <div class="table-responsive mobile-worker-table">
         <table class="table table-sm table-striped align-middle mb-0">
@@ -985,15 +870,96 @@
       </div>
     {% endif %}
   </div>
+</details>
+
+<div class="card shadow-sm mb-3 border-primary mobile-op-card op-maint-card">
+  <div class="card-body">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+      <div id="listado-dia" class="op-section-title">📌 {{ etiqueta_periodo }}</div>
+    </div>
+
+    {% if dia_list %}
+      <div class="vstack gap-2">
+        {% for m in dia_list %}
+          <div class="card js-expand-item js-dia-item {% if m.estado == 'cancelado' %}border-secondary bg-light{% elif not m.trabajadores.all %}border-danger bg-danger-subtle{% elif m.estado == 'realizado' %}border-success{% else %}border-warning{% endif %}"{% if forloop.counter > 20 %} hidden{% endif %}>
+            <div class="card-body">
+              <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                <div class="flex-grow-1">
+                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">{{ m.cliente.nombre }}{% if m.es_orden %} · {{ m.tipo_actividad }}{% endif %}</a></div>
+                  <div class="text-muted small mt-1">
+                    {% include "dashboard/includes/ubicacion_contrato.html" with contrato=m.contrato %}<span class="op-visit-date"><i class="bi bi-calendar3"></i> {{ m.fecha|date:"d/m/Y" }} · {{ m.contrato.get_frecuencia_display|default:"Visita programada" }}</span>{% if m.estado == "realizado" and m.realizado_en %}<br>✅ Fecha real: {{ m.realizado_en|date:"d/m/Y H:i" }}{% endif %}
+                  </div>
+                </div>
+
+                <div class="d-flex gap-2 flex-wrap">
+                  {% if m.estado == "realizado" %}
+                    <span class="badge text-bg-success">Realizado</span>
+                          {% if m.realizado_en %}
+                            {% if m.dias_desfase_realizacion > 0 %}<span class="badge text-bg-danger">Realizado {{ m.dias_desfase_realizacion }} día{{ m.dias_desfase_realizacion|pluralize }} después</span>{% elif m.dias_desfase_realizacion < 0 %}<span class="badge text-bg-info">Realizado antes de fecha</span>{% else %}<span class="badge text-bg-success">A tiempo</span>{% endif %}
+                          {% endif %}
+                  {% elif m.estado == "cancelado" %}
+                    <span class="badge text-bg-secondary">Cancelado</span>
+                  {% else %}
+                    <span class="badge text-bg-warning">{% if m.es_orden %}{{ m.estado_actividad }}{% else %}Pendiente{% endif %}</span>
+                  {% endif %}
+                  {% if m.estado == "pendiente" and m.fecha < hoy %}
+                    <span class="badge text-bg-danger">Atrasado</span>
+                  {% endif %}
+                  {% if not m.trabajadores.all %}
+                    <span class="badge text-bg-dark">SIN ASIGNAR</span>
+                  {% endif %}
+                </div>
+              </div>
+
+              <div class="small mt-3">
+                <strong>Trabajadores:</strong>
+                {% for t in m.trabajadores.all %}
+                  {{ t.user.username }}{% if not forloop.last %}, {% endif %}
+                {% empty %}
+                  <span class="text-danger fw-bold">(sin asignar)</span>
+                {% endfor %}
+              </div>
+
+              <div class="mt-3 d-grid d-md-flex gap-2 mobile-op-actions">
+                <a class="btn btn-sm btn-outline-primary" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
+                  Ver detalle
+                </a>
+
+                <a class="btn btn-sm btn-outline-dark" href="{% if m.es_orden %}{% url 'ordenes_trabajo:editar' m.id %}{% else %}/dashboard/operativo/asignar/{{ m.id }}/{% endif %}">
+                  👷 Asignar/Reasignar
+                </a>
+                {% if m.estado == "pendiente" and not m.es_orden %}
+                <details class="d-inline-block">
+                  <summary class="btn btn-sm btn-outline-danger">🚫 Cancelar visita</summary>
+                  <form method="post" action="{% url 'mantenimiento_cancelar' m.id %}" class="border rounded-3 bg-white p-2 mt-2" style="min-width:280px">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <label class="form-label small fw-semibold">Motivo de cancelación</label>
+                    <textarea class="form-control form-control-sm" name="motivo_cancelacion" rows="2" required placeholder="Ej.: cliente informa que no estará disponible"></textarea>
+                    <button class="btn btn-danger btn-sm w-100 mt-2" type="submit" onclick="return confirm('¿Cancelar esta visita? No contará como atraso ni incumplimiento.')">Confirmar cancelación</button>
+                  </form>
+                </details>
+                {% endif %}
+
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      {% if mostrar_ver_mas_dia %}<div class="d-grid mt-3"><button type="button" class="btn btn-outline-primary js-expand-toggle" data-target=".js-dia-item" data-limit="20" data-more="Ver {{ total_dia_reales|add:"-20" }} mantenimientos más ↓" data-less="Ver menos ↑">Ver {{ total_dia_reales|add:"-20" }} mantenimientos más ↓</button></div>{% endif %}
+    {% else %}
+      <div class="text-muted">
+        No hay visitas ni órdenes para este filtro.
+      </div>
+    {% endif %}
+  </div>
 </div>
 
+{% if not estado_dia and not fecha_seleccionada and not seleccion_inicio %}
 <div class="card shadow-sm mb-3 border-danger mobile-op-card op-maint-card">
   <div class="card-body">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
       <div class="op-section-title">🕒 Atrasados (Pendientes)</div>
-      <a class="btn btn-outline-danger btn-sm w-100 w-md-auto" href="/dashboard/mantenimientos/historial/?estado=pendiente">
-        Ver en historial
-      </a>
     </div>
 
     {% if atrasados %}
@@ -1060,89 +1026,9 @@
   </div>
 </div>
 
-<div class="card shadow-sm mb-3 border-primary mobile-op-card op-maint-card">
-  <div class="card-body">
-    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-      <div id="listado-dia" class="op-section-title">📌 {{ etiqueta_periodo }}</div>
-      <a class="btn btn-outline-primary btn-sm w-100 w-md-auto" href="/dashboard/mantenimientos/historial/{% if q %}?q={{ q|urlencode }}{% endif %}">
-        Ver historial relacionado
-      </a>
-    </div>
+{% endif %}
 
-    {% if dia_list %}
-      <div class="vstack gap-2">
-        {% for m in dia_list %}
-          <div class="card js-expand-item js-dia-item {% if m.estado == 'cancelado' %}border-secondary bg-light{% elif not m.trabajadores.all %}border-danger bg-danger-subtle{% elif m.estado == 'realizado' %}border-success{% else %}border-warning{% endif %}"{% if forloop.counter > 20 %} hidden{% endif %}>
-            <div class="card-body">
-              <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-                <div class="flex-grow-1">
-                  <div class="fw-bold op-client-name"><a class="text-decoration-none" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">{{ m.cliente.nombre }}{% if m.es_orden %} · {{ m.tipo_actividad }}{% endif %}</a></div>
-                  <div class="text-muted small mt-1">
-                    {% include "dashboard/includes/ubicacion_contrato.html" with contrato=m.contrato %}<span class="op-visit-date"><i class="bi bi-calendar3"></i> {{ m.fecha|date:"d/m/Y" }} · {{ m.contrato.get_frecuencia_display|default:"Visita programada" }}</span>{% if m.estado == "realizado" and m.realizado_en %}<br>✅ Fecha real: {{ m.realizado_en|date:"d/m/Y H:i" }}{% endif %}
-                  </div>
-                </div>
-
-                <div class="d-flex gap-2 flex-wrap">
-                  {% if m.estado == "realizado" %}
-                    <span class="badge text-bg-success">Realizado</span>
-                          {% if m.realizado_en %}
-                            {% if m.dias_desfase_realizacion > 0 %}<span class="badge text-bg-danger">Realizado {{ m.dias_desfase_realizacion }} día{{ m.dias_desfase_realizacion|pluralize }} después</span>{% elif m.dias_desfase_realizacion < 0 %}<span class="badge text-bg-info">Realizado antes de fecha</span>{% else %}<span class="badge text-bg-success">A tiempo</span>{% endif %}
-                          {% endif %}
-                  {% elif m.estado == "cancelado" %}
-                    <span class="badge text-bg-secondary">Cancelado</span>
-                  {% else %}
-                    <span class="badge text-bg-warning">{% if m.es_orden %}{{ m.estado_actividad }}{% else %}Pendiente{% endif %}</span>
-                  {% endif %}
-                  {% if not m.trabajadores.all %}
-                    <span class="badge text-bg-dark">SIN ASIGNAR</span>
-                  {% endif %}
-                </div>
-              </div>
-
-              <div class="small mt-3">
-                <strong>Trabajadores:</strong>
-                {% for t in m.trabajadores.all %}
-                  {{ t.user.username }}{% if not forloop.last %}, {% endif %}
-                {% empty %}
-                  <span class="text-danger fw-bold">(sin asignar)</span>
-                {% endfor %}
-              </div>
-
-              <div class="mt-3 d-grid d-md-flex gap-2 mobile-op-actions">
-                <a class="btn btn-sm btn-outline-primary" href="{% if m.es_orden %}{% url 'ordenes_trabajo:detalle' m.id %}{% else %}/dashboard/mantenimientos/{{ m.id }}/{% endif %}">
-                  Ver detalle
-                </a>
-
-                <a class="btn btn-sm btn-outline-dark" href="{% if m.es_orden %}{% url 'ordenes_trabajo:editar' m.id %}{% else %}/dashboard/operativo/asignar/{{ m.id }}/{% endif %}">
-                  👷 Asignar/Reasignar
-                </a>
-                {% if m.estado == "pendiente" and not m.es_orden %}
-                <details class="d-inline-block">
-                  <summary class="btn btn-sm btn-outline-danger">🚫 Cancelar visita</summary>
-                  <form method="post" action="{% url 'mantenimiento_cancelar' m.id %}" class="border rounded-3 bg-white p-2 mt-2" style="min-width:280px">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <label class="form-label small fw-semibold">Motivo de cancelación</label>
-                    <textarea class="form-control form-control-sm" name="motivo_cancelacion" rows="2" required placeholder="Ej.: cliente informa que no estará disponible"></textarea>
-                    <button class="btn btn-danger btn-sm w-100 mt-2" type="submit" onclick="return confirm('¿Cancelar esta visita? No contará como atraso ni incumplimiento.')">Confirmar cancelación</button>
-                  </form>
-                </details>
-                {% endif %}
-
-              </div>
-            </div>
-          </div>
-        {% endfor %}
-      </div>
-      {% if mostrar_ver_mas_dia %}<div class="d-grid mt-3"><button type="button" class="btn btn-outline-primary js-expand-toggle" data-target=".js-dia-item" data-limit="20" data-more="Ver {{ total_dia_reales|add:"-20" }} mantenimientos más ↓" data-less="Ver menos ↑">Ver {{ total_dia_reales|add:"-20" }} mantenimientos más ↓</button></div>{% endif %}
-    {% else %}
-      <div class="text-muted">
-        No hay mantenimientos para este filtro.
-      </div>
-    {% endif %}
-  </div>
-</div>
-
+{% if not estado_dia and not fecha_seleccionada and not seleccion_inicio %}
 <div class="card shadow-sm mb-3 mobile-op-card op-maint-card">
   <div class="card-body">
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
@@ -1156,9 +1042,6 @@
           {% endif %}
         </div>
       </div>
-      <a class="btn btn-outline-secondary btn-sm w-100 w-md-auto" href="/dashboard/mantenimientos/historial/?estado=pendiente">
-        Historial de pendientes
-      </a>
     </div>
 
     {% if proximos %}
@@ -1228,6 +1111,7 @@
     {% endif %}
   </div>
 </div>
+{% endif %}
 
 </div>
 
@@ -1246,19 +1130,5 @@
 })();
 </script>
 {% endblock %}
-<script>
-(function(){
-  const btn=document.getElementById('toggleAdminPlanning');
-  const panels=[...document.querySelectorAll('.admin-planning-panel')];
-  if(!btn||!panels.length)return;
-  btn.addEventListener('click',()=>{
-    const opening=panels.some(x=>x.classList.contains('d-none'));
-    panels.forEach(x=>x.classList.toggle('d-none',!opening));
-    btn.innerHTML=opening
-      ? '<i class="bi bi-chevron-up me-1"></i> Ocultar programación'
-      : '<i class="bi bi-calendar3 me-1"></i> Ver programación / calendario';
-  });
-})();
-</script>
 
 {% block extra_js %}<script>(function(){const t=document.getElementById('periodoTipo'); if(!t)return; const sync=()=>{const rango=t.value==='rango'; document.querySelectorAll('.periodo-rango').forEach(e=>e.style.display=rango?'block':'none'); const w=document.getElementById('periodoFechaWrap'); if(w)w.style.display=rango?'none':'block';}; t.addEventListener('change',sync); sync();})();</script>{% endblock %}

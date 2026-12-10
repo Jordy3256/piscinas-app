@@ -381,19 +381,48 @@ def _mezclar_actividades(items, ordenes):
     return sorted([*items, *(_ActividadOrden(o) for o in ordenes)], key=lambda m: (m.fecha, m.estado, m.id, getattr(m, "es_orden", False)))
 
 
-def _filtrar_estado_dia(items, estado):
+_ESTADOS_OPERATIVO = {
+    "programados": "Programados",
+    "realizado": "Realizados",
+    "pendiente": "Pendientes",
+    "sin_asignar": "Sin asignar",
+    "atrasados": "Atrasados",
+}
+_FILTROS_OPERATIVO_ANTERIORES = {
+    "pendientes_hoy": "pendiente",
+    "sin_asignar": "sin_asignar",
+    "atrasados": "atrasados",
+    "urgentes": "sin_asignar",
+}
+
+
+def _estado_operativo(request):
+    estado = request.GET.get("estado_dia")
+    if estado in _ESTADOS_OPERATIVO:
+        return estado
+    return _FILTROS_OPERATIVO_ANTERIORES.get(request.GET.get("filtro"), "")
+
+
+def _filtrar_estado_dia(items, estado, hoy=None):
     if estado == "programados":
         return [m for m in items if m.estado != "cancelado"]
     if estado in ("pendiente", "realizado"):
         return [m for m in items if m.estado == estado]
+    if hoy is not None and estado == "sin_asignar":
+        return [m for m in items if m.estado == "pendiente" and not m.trabajadores.exists()]
+    if hoy is not None and estado == "atrasados":
+        return [m for m in items if m.estado == "pendiente" and m.fecha < hoy]
     return items
 
 
-def _enlaces_estado_dia(request, fecha):
-    actual = request.GET.get("estado_dia", "")
+def _enlaces_estado_dia(request, fecha, *, operativo_admin=False):
+    actual = _estado_operativo(request) if operativo_admin else request.GET.get("estado_dia", "")
+    estados = _ESTADOS_OPERATIVO if operativo_admin else ("programados", "pendiente", "realizado")
     enlaces = {}
-    for estado in ("programados", "pendiente", "realizado"):
+    for estado in estados:
         params = request.GET.copy()
+        if operativo_admin and params.get("filtro") in _FILTROS_OPERATIVO_ANTERIORES:
+            params.pop("filtro", None)
         if actual == estado:
             params.pop("estado_dia", None)
         else:
@@ -4726,157 +4755,67 @@ def admin_operativo_view(request):
     if trabajador_id.isdigit():
         base_qs = base_qs.filter(trabajadores__id=int(trabajador_id)).distinct()
 
-    if seleccion_inicio and seleccion_fin:
-        dia_list = atrasados = proximos = []
-        etiqueta_periodo = ""
-    elif fecha_seleccionada:
-        dia_list = list(
-            base_qs.filter(fecha=fecha_seleccionada)
-        )
-        atrasados = []
-        proximos = []
-        etiqueta_periodo = f"Agenda del {fecha_seleccionada.strftime('%d/%m/%Y')}"
-
-    elif filtro == "atrasados":
-        dia_list = []
-        atrasados = list(
-            base_qs.filter(
-                fecha__lt=hoy,
-                estado="pendiente"
-            )
-        )
-        proximos = []
-        etiqueta_periodo = "Mantenimientos atrasados"
-
-    elif filtro == "sin_asignar":
-        dia_list = list(
-            base_qs.filter(
-                fecha=hoy,
-                estado="pendiente",
-                trabajadores__isnull=True
-            ).distinct()
-        )
-        atrasados = list(
-            base_qs.filter(
-                fecha__lt=hoy,
-                estado="pendiente",
-                trabajadores__isnull=True
-            ).distinct()
-        )
-        proximos = []
-        etiqueta_periodo = "Mantenimientos sin asignar"
-
-    elif filtro == "pendientes_hoy":
-        dia_list = list(
-            base_qs.filter(
-                fecha=hoy,
-                estado="pendiente"
-            )
-        )
-        atrasados = []
-        proximos = []
-        etiqueta_periodo = "Pendientes de hoy"
-
-    elif filtro == "urgentes":
-        dia_list = list(
-            base_qs.filter(
-                fecha=hoy,
-                estado="pendiente",
-                trabajadores__isnull=True
-            ).distinct()
-        )
-        atrasados = list(
-            base_qs.filter(
-                fecha__lt=hoy,
-                estado="pendiente"
-            )
-        )
-        proximos = []
-        etiqueta_periodo = "Requieren atención inmediata"
-
-    else:
-        dia_list = list(
-            base_qs.filter(fecha=hoy)
-        )
-        atrasados = list(
-            base_qs.filter(
-                fecha__lt=hoy,
-                estado="pendiente"
-            )
-        )
-
-        # Cargamos la colección completa una sola vez. La plantilla muestra los
-        # primeros 10 y despliega el resto localmente, preservando filtros/fecha.
-        qs_proximos = base_qs.filter(
-            fecha__gt=hoy,
-            estado="pendiente"
-        )
-        proximos = list(qs_proximos)
-        etiqueta_periodo = "Operativo de hoy"
-
-    # Cuando existe una selección temporal explícita, la pantalla muestra SOLO ese período.
-    if seleccion_inicio and seleccion_fin:
-        dia_list = list(base_qs.filter(fecha__range=(seleccion_inicio, seleccion_fin)))
-        atrasados = []
-        proximos = []
-        if seleccion_inicio == seleccion_fin:
-            etiqueta_periodo = f"Día {seleccion_inicio.strftime('%d/%m/%Y')}"
-        elif periodo_tipo == "semana":
-            etiqueta_periodo = f"Semana {seleccion_inicio.strftime('%d/%m/%Y')} al {seleccion_fin.strftime('%d/%m/%Y')}"
-        elif periodo_tipo == "mes":
-            etiqueta_periodo = seleccion_inicio.strftime("Mes %m/%Y")
-        else:
-            etiqueta_periodo = f"Rango {seleccion_inicio.strftime('%d/%m/%Y')} al {seleccion_fin.strftime('%d/%m/%Y')}"
-
     ordenes_qs = _ordenes_operativas(int(trabajador_id) if trabajador_id.isdigit() else None, ciudad)
     pendientes_ot = _ordenes_pendientes(ordenes_qs)
+    etiqueta_analisis = ""
     if seleccion_inicio and seleccion_fin:
-        dia_list = _mezclar_actividades(dia_list, ordenes_qs.filter(fecha__range=(seleccion_inicio, seleccion_fin)))
-    elif fecha_seleccionada:
-        dia_list = _mezclar_actividades(dia_list, ordenes_qs.filter(fecha=fecha_seleccionada))
-    elif filtro == "atrasados":
-        atrasados = _mezclar_actividades(atrasados, pendientes_ot.filter(fecha__lt=hoy))
-    elif filtro == "pendientes_hoy":
-        dia_list = _mezclar_actividades(dia_list, pendientes_ot.filter(fecha=hoy))
-    elif filtro not in ("sin_asignar", "urgentes"):
-        dia_list = _mezclar_actividades(dia_list, ordenes_qs.filter(fecha=hoy))
-        atrasados = _mezclar_actividades(atrasados, pendientes_ot.filter(fecha__lt=hoy))
-        proximos = _mezclar_actividades(proximos, pendientes_ot.filter(fecha__gt=hoy))
+        fechas = {"fecha__range": (seleccion_inicio, seleccion_fin)}
+        if seleccion_inicio == seleccion_fin:
+            etiqueta_analisis = f"Día {seleccion_inicio:%d/%m/%Y}"
+        elif periodo_tipo == "semana":
+            etiqueta_analisis = f"Semana {seleccion_inicio:%d/%m/%Y} al {seleccion_fin:%d/%m/%Y}"
+        elif periodo_tipo == "mes":
+            etiqueta_analisis = seleccion_inicio.strftime("Mes %m/%Y")
+        else:
+            etiqueta_analisis = f"Rango {seleccion_inicio:%d/%m/%Y} al {seleccion_fin:%d/%m/%Y}"
+        etiqueta_periodo = "Asignaciones del período"
+    else:
+        fechas = {"fecha": fecha_seleccionada or hoy}
+        etiqueta_periodo = "Asignaciones del día"
+    dia_list = _mezclar_actividades(base_qs.filter(**fechas), ordenes_qs.filter(**fechas))
+    atrasados, proximos = [], []
+    if not (fecha_seleccionada or seleccion_inicio):
+        atrasados = _mezclar_actividades(
+            base_qs.filter(fecha__lt=hoy, estado="pendiente"),
+            pendientes_ot.filter(fecha__lt=hoy),
+        )
+        proximos = _mezclar_actividades(
+            base_qs.filter(fecha__gt=hoy, estado="pendiente"),
+            pendientes_ot.filter(fecha__gt=hoy),
+        )
 
     if q:
         dia_list = _filtrar_mantenimientos_por_busqueda(dia_list, q)
         atrasados = _filtrar_mantenimientos_por_busqueda(atrasados, q)
         proximos = _filtrar_mantenimientos_por_busqueda(proximos, q)
 
-    # Resumen principal: siempre describe exclusivamente el día que el
-    # administrador está consultando (hoy o la fecha elegida en calendario).
-    fecha_resumen = fecha_seleccionada or hoy
-    qs_resumen_dia = base_qs.filter(fecha=fecha_resumen)
-    total_resumen_dia = qs_resumen_dia.exclude(estado="cancelado").count()
-    realizados_resumen_dia = qs_resumen_dia.filter(estado="realizado").count()
-    pendientes_resumen_dia = qs_resumen_dia.filter(estado="pendiente").count()
-    cancelados_resumen_dia = qs_resumen_dia.filter(estado="cancelado").count()
-    sin_asignar_resumen_dia = qs_resumen_dia.filter(
-        estado="pendiente", trabajadores__isnull=True
-    ).distinct().count()
-    ot_dia = ordenes_qs.filter(fecha=fecha_resumen)
-    total_resumen_dia += ot_dia.exclude(estado="cancelada").count()
-    realizados_resumen_dia += ot_dia.filter(estado="completada").count()
-    pendientes_resumen_dia += _ordenes_pendientes(ot_dia).count()
-    cancelados_resumen_dia += ot_dia.filter(estado="cancelada").count()
+    # Los indicadores y sus listados utilizan los mismos resultados, antes de
+    # filtrar por estado, para no alterar los demás contadores al alternarlos.
+    fecha_resumen = seleccion_inicio or fecha_seleccionada or hoy
+    actividades_resumen = dia_list
+    otras_atrasadas = atrasados
+
+    por_estado = {}
+    for estado in _ESTADOS_OPERATIVO:
+        candidatos = actividades_resumen
+        if estado in ("sin_asignar", "atrasados"):
+            candidatos = [*otras_atrasadas, *actividades_resumen]
+        por_estado[estado] = _filtrar_estado_dia(candidatos, estado, hoy)
+    total_resumen_dia = len(por_estado["programados"])
+    realizados_resumen_dia = len(por_estado["realizado"])
+    pendientes_resumen_dia = len(por_estado["pendiente"])
+    sin_asignar_resumen_dia = len(por_estado["sin_asignar"])
+    cancelados_resumen_dia = sum(m.estado == "cancelado" for m in actividades_resumen)
     cumplimiento_resumen_dia = round(
         (realizados_resumen_dia / total_resumen_dia) * 100, 1
     ) if total_resumen_dia else 0
 
-    estado_dia = request.GET.get("estado_dia", "")
-    if estado_dia in ("programados", "pendiente", "realizado"):
-        dia_list = _mezclar_actividades(qs_resumen_dia, ot_dia)
-        if q:
-            dia_list = _filtrar_mantenimientos_por_busqueda(dia_list, q)
-        dia_list = _filtrar_estado_dia(dia_list, estado_dia)
+    estado_dia = _estado_operativo(request)
+    if estado_dia:
+        dia_list = por_estado[estado_dia]
         atrasados = []
         proximos = []
-        etiqueta_periodo = f"{ {'programados': 'Programados', 'pendiente': 'Pendientes', 'realizado': 'Realizados'}[estado_dia]} · {fecha_resumen:%d/%m/%Y}"
+        etiqueta_periodo = _ESTADOS_OPERATIVO[estado_dia]
 
     total_dia_reales = len(dia_list)
     total_atrasados_reales = len(atrasados)
@@ -4975,7 +4914,7 @@ def admin_operativo_view(request):
         request,
         "dashboard/admin_operativo.html",
         {
-            **_enlaces_estado_dia(request, fecha_resumen),
+            **_enlaces_estado_dia(request, fecha_resumen, operativo_admin=True),
             "hoy": hoy,
             "q": q,
             "ciudad": ciudad,
@@ -4985,6 +4924,7 @@ def admin_operativo_view(request):
             "modo_actual": filtro,
             "vista_actual": vista_actual,
             "etiqueta_periodo": etiqueta_periodo,
+            "etiqueta_analisis": etiqueta_analisis,
             "dia_list": dia_list,
             "atrasados": atrasados,
             "proximos": proximos,
@@ -5021,12 +4961,13 @@ def admin_operativo_view(request):
             "pendientes_resumen_dia": pendientes_resumen_dia,
             "cancelados_resumen_dia": cancelados_resumen_dia,
             "sin_asignar_resumen_dia": sin_asignar_resumen_dia,
+            "atrasados_resumen_dia": len(por_estado["atrasados"]),
             "cumplimiento_resumen_dia": cumplimiento_resumen_dia,
             "kpi_dia": kpi_dia,
             "kpi_semana": kpi_semana,
             "kpi_mes": kpi_mes,
             "periodo_tipo": periodo_tipo,
-            "periodo_fecha_str": periodo_fecha_str,
+            "periodo_fecha_str": periodo_fecha_str or hoy.isoformat(),
             "periodo_desde_str": periodo_desde_str,
             "periodo_hasta_str": periodo_hasta_str,
             "seleccion_inicio": seleccion_inicio,

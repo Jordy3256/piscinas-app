@@ -1,5 +1,5 @@
 from urllib.parse import quote
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 from inventario.models import InventarioTrabajador, InventarioContrato, MovimientoInventario
 from inventario.services import convertir_a_base, consumir_trabajador, consumir_contrato
 import logging
@@ -23,7 +23,9 @@ from trabajadores.models import Trabajador
 
 from .forms import OrdenTrabajoForm
 from django import forms
-from .registro_piscina import campos_piscina, leer_piscina
+from .registro_piscina import (
+    INSPECCION_OPCIONES, campos_piscina, leer_piscina, leer_piscina_unificada, usa_registro_unificado,
+)
 from .models import FotoOrdenTrabajo, OrdenTrabajo, TipoOrdenTrabajo
 
 
@@ -242,11 +244,26 @@ def orden_detalle_view(request, pk):
         if not trabajador or orden.trabajador_id != trabajador.id:
             return render(request, "dashboard/no_autorizado.html", status=403)
 
+    unificado = not admin and usa_registro_unificado(orden)
+    fotos_requeridas = []
+    if unificado:
+        por_tipo = {}
+        for foto in orden.fotos.filter(tipo__in=["antes", "despues", "medicion"]).order_by("-pk"):
+            por_tipo.setdefault(foto.tipo, foto)
+        fotos_requeridas = [(tipo, etiqueta, por_tipo.get(tipo)) for tipo, etiqueta in (
+            ("antes", "1. Antes de iniciar"), ("despues", "2. Después de finalizar"),
+            ("medicion", "3. pH y Cloro"),
+        )]
     opciones = []
     editable = orden.es_servicio_piscina and orden.estado in {"pendiente", "en_proceso"} and not orden.pendiente_revision
     if editable:
         opciones = [("trabajador", i) for i in _stocks_orden(orden, "trabajador")]
         opciones += [("contrato", i) for i in _stocks_orden(orden, "contrato")]
+        if unificado:
+            opciones = [
+                (origen, i) for origen, i in opciones
+                if (i.stock_estimado if origen == "contrato" else i.stock) > 0
+            ]
     telefono = _normalizar_whatsapp(orden.telefono)
     nombre_tecnico = (request.user.get_full_name() or request.user.username).strip()
     texto = f"Hola, buenos días. Soy {nombre_tecnico}, técnico de JVAQUA. Me encuentro aquí en su domicilio para realizar el trabajo programado."
@@ -261,6 +278,17 @@ def orden_detalle_view(request, pk):
         "opciones_consumo": opciones,
         "clave_consumo": str(uuid4()),
         "consumo_editable": editable,
+        "registro_unificado": unificado,
+        "editable_unificado": unificado and editable,
+        "fotos_requeridas": fotos_requeridas,
+        "cantidad_fotos_ot": sum(bool(foto) for _, _, foto in fotos_requeridas),
+        "cantidad_inspeccion_ot": sum(bool((orden.datos_piscina or {}).get(k)) for k in INSPECCION_OPCIONES),
+        "cantidad_limpieza_ot": sum(bool((orden.datos_piscina or {}).get(k)) for k in (
+            "aspirado", "cepillado", "recoleccion_basura", "limpieza_filtros", "retrolavado_arena", "limpieza_filos",
+        )),
+        "cantidad_consumos_ot": orden.consumos_inventario.filter(
+            revierte_consumo__isnull=True, reversion_consumo__isnull=True,
+        ).count() if unificado else 0,
     })
 
 
@@ -310,13 +338,30 @@ def orden_guardar_trabajador_view(request, pk):
         messages.warning(request, "Esta orden ya fue reportada y está pendiente de administración o cerrada.")
         return redirect("ordenes_trabajo:detalle", pk=pk)
 
-    finalizar = request.POST.get("accion") == "finalizar"
-    resultado = request.POST.get("resultado")
+    unificado = usa_registro_unificado(orden) and request.POST.get("registro_unificado") == "1"
+    accion = request.POST.get("accion")
+    finalizar = accion in {"finalizar", "no_realizado"} if unificado else accion == "finalizar"
+    resultado = ("no_realizado" if accion == "no_realizado" else "realizado") if unificado else request.POST.get("resultado")
+    lote = []
+    if unificado:
+        try:
+            lote = _lote_consumo_orden(request.POST, orden)
+        except (ValueError, InvalidOperation, OverflowError):
+            messages.error(request, "Comprueba producto, unidad y cantidad de cada fila antes de guardar.")
+            return redirect("ordenes_trabajo:detalle", pk=pk)
+        if lote and MovimientoInventario.objects.filter(clave_orden=lote[0][0], orden_trabajo=orden).exists():
+            messages.info(request, "Este registro ya se guardó.")
+            return redirect("ordenes_trabajo:detalle", pk=pk)
+
     if finalizar and resultado not in {"realizado", "no_realizado"}:
         messages.error(request, "Indica si el trabajo fue realizado o no completado.")
         return redirect("ordenes_trabajo:detalle", pk=pk)
-    imagenes = [("otro", f) for f in request.FILES.getlist("fotos")]
-    for tipo in ("antes", "durante", "despues", "medicion"):
+    imagenes = [] if unificado else [("otro", f) for f in request.FILES.getlist("fotos")]
+    tipos_admitidos = ("antes", "despues", "medicion") if unificado else ("antes", "durante", "despues", "medicion")
+    tipos_guardados = set(orden.fotos.values_list("tipo", flat=True)) if orden.es_servicio_piscina else set()
+    for tipo in tipos_admitidos:
+        if unificado and tipo in tipos_guardados:
+            continue
         archivo = request.FILES.get("foto_" + tipo)
         if archivo:
             imagenes.append((tipo, archivo))
@@ -331,14 +376,33 @@ def orden_guardar_trabajador_view(request, pk):
             messages.error(request, "La fotografía no es una imagen válida.")
             return redirect("ordenes_trabajo:detalle", pk=pk)
     if orden.es_servicio_piscina:
-        tipos = set(orden.fotos.values_list("tipo", flat=True)) | {tipo for tipo, _ in imagenes}
+        tipos = tipos_guardados | {tipo for tipo, _ in imagenes}
         if finalizar and resultado == "realizado" and not {"antes", "despues", "medicion"}.issubset(tipos):
             messages.error(request, "Adjunta las tres evidencias: antes, después y medición de pH y cloro.")
             return redirect("ordenes_trabajo:detalle", pk=pk)
         try:
-            orden.datos_piscina = leer_piscina(request.POST)
+            if unificado:
+                orden.datos_piscina = leer_piscina_unificada(request.POST, orden.datos_piscina)
+            else:
+                datos = leer_piscina(request.POST)
+                if usa_registro_unificado(orden):
+                    datos = dict(orden.datos_piscina or {}, **{
+                        k: v for k, v in datos.items() if k in request.POST or k in {
+                            "aspirado", "cepillado", "recoleccion_basura", "limpieza_filtros", "retrolavado_arena", "limpieza_filos",
+                        }
+                    })
+                orden.datos_piscina = datos
         except ValueError as exc:
             messages.error(request, str(exc))
+            return redirect("ordenes_trabajo:detalle", pk=pk)
+    if lote:
+        try:
+            with transaction.atomic():
+                # Bloqueo de existencias en el mismo orden para lotes concurrentes.
+                for clave, producto, cantidad, unidad in sorted(lote, key=lambda fila: fila[1]):
+                    _registrar_consumo_orden(orden, request.user, clave, producto, cantidad, unidad)
+        except (ValueError, InvalidOperation, OverflowError, InventarioTrabajador.DoesNotExist, InventarioContrato.DoesNotExist) as exc:
+            messages.error(request, f"No se guardó el trabajo ni se descontó inventario. {exc}")
             return redirect("ordenes_trabajo:detalle", pk=pk)
     with transaction.atomic():
         orden.reporte_trabajador = (request.POST.get("reporte_trabajador") or "").strip()
@@ -360,6 +424,21 @@ def orden_guardar_trabajador_view(request, pk):
             _avisar_administracion(orden, "Orden pendiente de revisión", f"{orden.codigo}: el técnico reportó {'trabajo realizado' if resultado == 'realizado' else 'trabajo no completado'}.")
     _registrar(request.user, "Orden reportada" if finalizar else "Avance de orden", f"{orden.codigo}: {orden.nombre_contacto}.", f"/dashboard/ordenes/{pk}/")
     messages.success(request, "Reporte enviado. Administración debe revisar y cerrar la orden." if finalizar else "Avance guardado correctamente.")
+    return redirect("ordenes_trabajo:detalle", pk=pk)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def orden_eliminar_foto_borrador_view(request, pk, foto_id):
+    orden = get_object_or_404(OrdenTrabajo.objects.select_for_update(), pk=pk)
+    trabajador = _tecnico_autorizado(request.user)
+    if not trabajador or orden.trabajador_id != trabajador.id:
+        return render(request, "dashboard/no_autorizado.html", status=403)
+    if usa_registro_unificado(orden) and orden.estado in {"pendiente", "en_proceso"} and not orden.pendiente_revision:
+        foto = get_object_or_404(FotoOrdenTrabajo, pk=foto_id, orden=orden, tipo__in=["antes", "despues", "medicion"])
+        foto.delete()
+        messages.success(request, "Foto eliminada del borrador.")
     return redirect("ordenes_trabajo:detalle", pk=pk)
 
 
@@ -442,6 +521,54 @@ def _stocks_orden(orden, origen):
     return InventarioContrato.objects.none()
 
 
+def _lote_consumo_orden(post, orden):
+    productos = post.getlist("producto_ot")
+    cantidades = post.getlist("cantidad_ot")
+    unidades = post.getlist("unidad_ot")
+    if not len(productos) == len(cantidades) == len(unidades) or len(productos) > 50:
+        raise ValueError("Lote inválido.")
+    filas = [
+        (producto, cantidad, unidad)
+        for producto, cantidad, unidad in zip(productos, cantidades, unidades)
+        if producto.strip() or cantidad.strip()
+    ]
+    if not filas:
+        return []
+    lote = UUID(post.get("clave", ""))
+    return [
+        (uuid5(lote, f"orden:{orden.pk}:fila:{indice}"), producto, cantidad, unidad)
+        for indice, (producto, cantidad, unidad) in enumerate(filas)
+    ]
+
+
+def _registrar_consumo_orden(orden, usuario, clave, producto, cantidad, unidad):
+    origen, identificador = producto.split(":", 1)
+    if origen not in {"trabajador", "contrato"}:
+        raise ValueError("Origen inválido.")
+    identificador = int(identificador)
+    if not 1 <= identificador <= 9223372036854775807:
+        raise ValueError("Producto inválido.")
+    stock = _stocks_orden(orden, origen).filter(pk=identificador).first()
+    if stock is None:
+        raise ValueError("Producto no disponible para esta orden.")
+    cantidad = Decimal(cantidad.replace(",", "."))
+    if not cantidad.is_finite() or cantidad <= 0 or cantidad > Decimal("999999999"):
+        raise ValueError("Cantidad inválida.")
+    base = convertir_a_base(stock.insumo, cantidad, unidad)
+    if base <= 0 or base > Decimal("999999999.999"):
+        raise ValueError("Cantidad fuera del rango permitido.")
+    with transaction.atomic():
+        datos = dict(insumo=stock.insumo, trabajador=orden.trabajador, cantidad_base=base,
+                     mantenimiento=None, usuario=usuario, observacion=f"Consumo en {orden.codigo}")
+        if origen == "contrato":
+            movimiento = consumir_contrato(contrato=orden.contrato, **datos)
+        else:
+            movimiento = consumir_trabajador(**datos)
+        movimiento.orden_trabajo = orden
+        movimiento.clave_orden = clave
+        movimiento.save(update_fields=["orden_trabajo", "clave_orden"])
+
+
 @login_required
 @require_POST
 @transaction.atomic
@@ -456,28 +583,10 @@ def orden_consumir_view(request, pk):
             return redirect("ordenes_trabajo:detalle", pk=pk)
         if not orden.es_servicio_piscina or orden.estado not in {"pendiente", "en_proceso"} or orden.pendiente_revision:
             raise ValueError("La orden no admite nuevos consumos.")
-        origen, identificador = request.POST.get("producto", "").split(":", 1)
-        if origen not in {"trabajador", "contrato"}:
-            raise ValueError("Origen inválido.")
-        stock = _stocks_orden(orden, origen).filter(pk=int(identificador)).first()
-        if stock is None:
-            raise ValueError("Producto no disponible para esta orden.")
-        cantidad = Decimal(request.POST.get("cantidad", "").replace(",", "."))
-        if not cantidad.is_finite() or cantidad <= 0 or cantidad > Decimal("999999999"):
-            raise ValueError("Cantidad inválida.")
-        base = convertir_a_base(stock.insumo, cantidad, request.POST.get("unidad", "base"))
-        if base <= 0 or base > Decimal("999999999.999"):
-            raise ValueError("Cantidad fuera del rango permitido.")
-        with transaction.atomic():
-            datos = dict(insumo=stock.insumo, trabajador=orden.trabajador, cantidad_base=base,
-                         mantenimiento=None, usuario=request.user, observacion=f"Consumo en {orden.codigo}")
-            if origen == "contrato":
-                movimiento = consumir_contrato(contrato=orden.contrato, **datos)
-            else:
-                movimiento = consumir_trabajador(**datos)
-            movimiento.orden_trabajo = orden
-            movimiento.clave_orden = clave
-            movimiento.save(update_fields=["orden_trabajo", "clave_orden"])
+        _registrar_consumo_orden(
+            orden, request.user, clave, request.POST.get("producto", ""),
+            request.POST.get("cantidad", ""), request.POST.get("unidad", "base"),
+        )
         messages.success(request, "Consumo registrado correctamente.")
     except (ValueError, InvalidOperation, InventarioTrabajador.DoesNotExist, InventarioContrato.DoesNotExist):
         messages.error(request, "No se pudo registrar el consumo. Comprueba producto, unidad, cantidad y existencias.")

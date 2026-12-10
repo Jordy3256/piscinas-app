@@ -1,0 +1,243 @@
+<style>
+  :root {
+    --jv-blue:#0b5ed7; --jv-blue-dark:#063b82; --jv-cyan:#078fc5;
+    --jv-green:#159a67; --jv-yellow:#f1ad14; --jv-red:#df4054;
+    --jv-ink:#10233f; --jv-muted:#718198; --jv-line:rgba(16,35,63,.09);
+  }
+  .premium-card{border:1px solid var(--jv-line)!important;border-radius:21px!important;background:#fff;box-shadow:0 12px 30px rgba(20,54,94,.09)!important;overflow:hidden}.premium-card .card-body{padding:1.1rem}
+  .premium-title{display:flex;align-items:center;gap:.6rem;margin-bottom:.85rem;color:var(--jv-ink);font-weight:900}.premium-title i{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#edf5ff;color:var(--jv-blue)}
+  .section-box{border:1px solid var(--jv-line);border-radius:17px;padding:1rem;background:#fbfdff}.section-title{display:flex;align-items:center;gap:.5rem;margin-bottom:.8rem;color:var(--jv-ink);font-weight:900}
+  .check-option{position:relative}.check-option input{position:absolute;opacity:0;pointer-events:none}.check-option label{display:flex;align-items:center;gap:.65rem;min-height:50px;padding:.75rem .85rem;border:1px solid rgba(16,35,63,.12);border-radius:13px;background:#fff;color:var(--jv-ink);font-weight:800;cursor:pointer}.check-option label:before{content:"";width:22px;height:22px;flex:0 0 22px;border:2px solid #b8c5d5;border-radius:7px}.check-option input:checked+label{border-color:rgba(21,154,103,.42);background:#f1fbf6}.check-option input:checked+label:before{content:"✓";display:grid;place-items:center;border-color:var(--jv-green);background:var(--jv-green);color:#fff;font-size:.82rem;font-weight:900}
+  .inspection-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.inspection-choice input{position:absolute;opacity:0}.inspection-choice label{display:grid;place-items:center;min-height:46px;padding:.6rem;border:1px solid rgba(16,35,63,.12);border-radius:12px;background:#fff;color:var(--jv-ink);font-size:.8rem;font-weight:850;text-align:center;cursor:pointer}.inspection-choice input:checked+label{border-color:rgba(11,94,215,.45);background:#edf5ff;color:var(--jv-blue-dark)}
+.photo-card,.usage-card,.product-row{border:1px solid var(--jv-line);border-radius:15px;padding:.9rem;background:#fff}.photo-card.ready{background:#f1fbf6;border-color:rgba(21,154,103,.3)}.photo-preview{width:100%;max-height:220px;object-fit:cover;border-radius:12px;cursor:zoom-in}.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}.summary-item{padding:.85rem;border-radius:14px;background:#f5f8fc;text-align:center}.summary-value{font-size:1.15rem;font-weight:900;color:var(--jv-ink)}.summary-label{font-size:.73rem;color:var(--jv-muted);font-weight:750}
+  .save-bar{position:sticky;bottom:10px;z-index:20;padding:.7rem;border:1px solid rgba(16,35,63,.08);border-radius:18px;background:rgba(255,255,255,.96);box-shadow:0 15px 40px rgba(16,35,63,.15);backdrop-filter:blur(10px)}
+
+  .registro-ot .form-control,.registro-ot .form-select{min-height:46px;border-radius:12px!important}
+  .registro-ot .check-option input:focus-visible+label,.registro-ot .inspection-choice input:focus-visible+label{outline:2px solid var(--jv-blue);outline-offset:2px}
+  @media(max-width:767.98px){.registro-ot .premium-card .card-body{padding:.9rem}.registro-ot .summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.registro-ot .save-bar .btn{width:100%}}
+</style>
+
+{% if orden.estado == 'pendiente' %}
+<form method="post" action="{% url 'ordenes_trabajo:iniciar' orden.pk %}">{% csrf_token %}
+  <button class="btn btn-primary w-100">▶ Iniciar trabajo</button>
+</form>
+{% endif %}
+<form method="post" action="{% url 'ordenes_trabajo:guardar_trabajador' orden.pk %}" enctype="multipart/form-data" id="registroUnificadoOT" class="registro-ot">
+  {% csrf_token %}
+  <input type="hidden" name="registro_unificado" value="1">
+  <input type="hidden" name="clave" value="{{ clave_consumo }}">
+  <div class="card premium-card mb-3">
+    <div class="card-body">
+      <div class="premium-title"><i class="bi bi-ui-checks-grid"></i><span>Actividades realizadas <span class="badge bg-light text-secondary">Opcional</span></span></div>
+      <div class="text-muted small mb-3">Marca únicamente lo que realmente se realizó en esta visita. Ninguna actividad es obligatoria para cerrar.</div>
+
+      <div class="row g-3">
+        <div class="col-12">
+          <div class="section-box">
+            <div class="section-title"><i class="bi bi-search"></i> Inspección inicial</div>
+            <div class="row g-3">
+              <div class="col-12 col-lg-3">
+                <label class="form-label fw-bold">Estado de la bomba</label>
+                <div class="inspection-choice">
+                  <div><input type="radio" id="bomba_correcto" name="bomba_estado" value="correcto" {% if checklist.bomba_estado == 'correcto' %}checked{% endif %}><label for="bomba_correcto">Correcta</label></div>
+                  <div><input type="radio" id="bomba_novedad" name="bomba_estado" value="novedad" {% if checklist.bomba_estado == 'novedad' %}checked{% endif %}><label for="bomba_novedad">Con novedad</label></div>
+                </div>
+                <div class="mt-2 {% if checklist.bomba_estado != 'novedad' %}d-none{% endif %}" id="bombaNovedadWrap"><textarea name="bomba_novedad" class="form-control" rows="2" placeholder="Describe la novedad">{{ checklist.bomba_novedad }}</textarea></div>
+              </div>
+
+              <div class="col-12 col-lg-3">
+                <label class="form-label fw-bold">Estado del filtro</label>
+                <div class="inspection-choice">
+                  <div><input type="radio" id="filtro_correcto" name="filtro_estado" value="correcto" {% if checklist.filtro_estado == 'correcto' %}checked{% endif %}><label for="filtro_correcto">Correcto</label></div>
+                  <div><input type="radio" id="filtro_novedad" name="filtro_estado" value="novedad" {% if checklist.filtro_estado == 'novedad' %}checked{% endif %}><label for="filtro_novedad">Con novedad</label></div>
+                </div>
+                <div class="mt-2 {% if checklist.filtro_estado != 'novedad' %}d-none{% endif %}" id="filtroNovedadWrap"><textarea name="filtro_novedad" class="form-control" rows="2" placeholder="Describe la novedad">{{ checklist.filtro_novedad }}</textarea></div>
+              </div>
+
+              <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label fw-bold">Nivel de agua</label>
+                <select class="form-select" name="nivel_agua">
+                  <option value="">Sin registrar</option><option value="bajo" {% if checklist.nivel_agua == 'bajo' %}selected{% endif %}>Bajo</option><option value="normal" {% if checklist.nivel_agua == 'normal' %}selected{% endif %}>Normal</option><option value="alto" {% if checklist.nivel_agua == 'alto' %}selected{% endif %}>Alto</option>
+                </select>
+              </div>
+
+              <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label fw-bold">Estado del agua</label>
+                <select class="form-select" name="estado_agua">
+                  <option value="">Sin registrar</option><option value="cristalina" {% if checklist.estado_agua == 'cristalina' %}selected{% endif %}>Agua cristalina</option><option value="turbidez" {% if checklist.estado_agua == 'turbidez' %}selected{% endif %}>Ligera turbidez</option><option value="verde" {% if checklist.estado_agua == 'verde' %}selected{% endif %}>Agua verde</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-12">
+          <div class="section-box">
+            <div class="section-title"><i class="bi bi-stars"></i> Limpieza realizada</div>
+            <div class="row g-2">
+              <div class="col-12 col-md-6 col-lg-4 check-option"><input id="aspirado" type="checkbox" name="aspirado" {% if checklist.aspirado %}checked{% endif %}><label for="aspirado">Aspirado</label></div>
+              <div class="col-12 col-md-6 col-lg-4 check-option"><input id="cepillado" type="checkbox" name="cepillado" {% if checklist.cepillado %}checked{% endif %}><label for="cepillado">Cepillado</label></div>
+              <div class="col-12 col-md-6 col-lg-4 check-option"><input id="recoleccion_basura" type="checkbox" name="recoleccion_basura" {% if checklist.recoleccion_basura %}checked{% endif %}><label for="recoleccion_basura">Recolección de basura</label></div>
+              <div class="col-12 col-md-6 col-lg-4 check-option"><input id="limpieza_filtros" type="checkbox" name="limpieza_filtros" {% if checklist.limpieza_filtros %}checked{% endif %}><label for="limpieza_filtros">Limpieza filtro de bomba</label></div>
+              <div class="col-12 col-md-6 col-lg-4 check-option"><input id="retrolavado_arena" type="checkbox" name="retrolavado_arena" {% if checklist.retrolavado_arena %}checked{% endif %}><label for="retrolavado_arena">Retrolavado de arena</label></div>
+              <div class="col-12 col-md-6 col-lg-4 check-option"><input id="limpieza_filos" type="checkbox" name="limpieza_filos" {% if checklist.limpieza_filos %}checked{% endif %}><label for="limpieza_filos">Limpieza de filos</label></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <div class="card premium-card mb-3">
+    <div class="card-body">
+      <div class="premium-title"><i class="bi bi-droplet"></i><span>Productos utilizados <span class="badge bg-light text-secondary">Opcional</span></span></div>
+      <p class="text-muted small">Registra únicamente los productos ya utilizados. Al guardar, se descontarán del inventario correspondiente.</p>
+      {% for movimiento in consumos %}
+      <div class="usage-card mb-2 d-flex flex-wrap justify-content-between gap-2">
+        <div><div class="fw-bold">{{ movimiento.insumo.nombre }}</div>
+        <div class="small text-muted">{{ movimiento.cantidad|floatformat:"-3" }} {{ movimiento.insumo.unidad_corta }} · {% if movimiento.contrato_id %}🏊 Inventario en sitio{% else %}🧰 Inventario del trabajador{% endif %}</div></div>
+        {% if movimiento.revierte_consumo_id %}<span class="badge text-bg-secondary align-self-start">Reversión</span>{% elif movimiento.reversion_consumo %}<span class="badge text-bg-secondary align-self-start">Revertido</span>{% endif %}
+      </div>
+      {% endfor %}
+      {% if opciones_consumo %}
+        <div id="productosNuevosOT" class="vstack gap-2 mb-2"></div>
+        <button type="button" class="btn btn-outline-primary w-100" id="agregarProductoOT"><i class="bi bi-plus-circle me-1"></i> Agregar producto</button>
+      {% else %}
+        <p class="text-muted small mb-0">No hay productos disponibles para esta orden.</p>
+      {% endif %}
+    </div>
+  </div>
+  <div class="card premium-card mb-3">
+    <div class="card-body">
+      <div class="premium-title"><i class="bi bi-camera"></i><span>Validación de cierre y fotografías</span></div>
+      <p class="small text-muted"><strong data-conteo-fotos>{{ cantidad_fotos_ot }}/3 fotografías obligatorias.</strong> Las actividades y productos son opcionales; para finalizar solo se requieren estas tres evidencias.</p>
+      <div class="row g-3">
+      {% for tipo, etiqueta, foto in fotos_requeridas %}
+        <div class="col-12 col-md-4"><div class="photo-card h-100{% if foto %} ready{% endif %}" data-foto-ot data-guardada="{% if foto %}1{% else %}0{% endif %}">
+          <div class="d-flex justify-content-between gap-2 mb-2"><strong>{{ etiqueta }}</strong>
+          {% if foto %}<span class="badge bg-success align-self-start">Subida</span>{% else %}<span class="badge bg-secondary align-self-start">Pendiente</span>{% endif %}</div>
+          {% if foto %}
+          <a href="{{ foto.imagen.url }}" target="_blank" rel="noopener"><img decoding="async" loading="lazy" src="{{ foto.imagen.url }}" class="photo-preview mb-2" alt="{{ etiqueta }}"></a>
+          <button type="submit" class="btn btn-sm btn-outline-danger w-100" form="eliminarFotoOT{{ foto.pk }}" onclick="return confirm('¿Eliminar esta foto del borrador? Se perderán los cambios sin guardar.')">Eliminar foto</button>
+          {% else %}
+          <input class="form-control" type="file" name="foto_{{ tipo }}" accept="image/*" aria-label="{{ etiqueta }}">
+          {% endif %}
+        </div></div>
+      {% endfor %}
+      </div>
+      <div class="mt-3"><label class="form-label fw-bold" for="observacionesOT">Observaciones generales <span class="text-muted fw-normal">(opcional)</span></label>
+        <textarea class="form-control" id="observacionesOT" name="reporte_trabajador" rows="3" placeholder="Escribe únicamente si necesitas dejar una observación adicional">{{ orden.reporte_trabajador }}</textarea></div>
+      <div class="mt-3"><label class="form-label fw-bold" for="notaOT">Nota informativa interna <span class="text-muted fw-normal">(opcional)</span></label>
+        <textarea class="form-control" id="notaOT" name="nota_informativa" rows="2">{{ orden.nota_informativa }}</textarea></div>
+    </div>
+  </div>
+  <div class="card premium-card mb-3">
+    <div class="card-body">
+      <div class="premium-title"><i class="bi bi-clipboard-check"></i><span>Resumen</span></div>
+      <div class="summary-grid">
+        <div class="summary-item"><div class="summary-value" id="resumenInspeccionOT">{{ cantidad_inspeccion_ot }}</div><div class="summary-label">Inspección</div></div>
+        <div class="summary-item"><div class="summary-value" id="resumenLimpiezaOT">{{ cantidad_limpieza_ot }}</div><div class="summary-label">Limpieza</div></div>
+        <div class="summary-item"><div class="summary-value" id="resumenProductosOT" data-guardados="{{ cantidad_consumos_ot }}">{{ cantidad_consumos_ot }}</div><div class="summary-label">Productos</div></div>
+        <div class="summary-item"><div class="summary-value" id="resumenFotosOT">{{ cantidad_fotos_ot }}/3</div><div class="summary-label">Fotografías</div></div>
+      </div>
+      <div class="mt-3 alert {% if cantidad_fotos_ot == 3 %}alert-success{% else %}alert-warning{% endif %} mb-0" id="estadoCierreOT" aria-live="polite">
+        {% if cantidad_fotos_ot == 3 %}<strong>Listo para finalizar.</strong> Las tres fotografías obligatorias ya están registradas.
+        {% else %}<strong>Aún faltan fotografías.</strong> Puedes guardar como borrador y completar el trabajo más tarde.{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="save-bar mb-3">
+    <div class="row g-2"><div class="col-12 col-md-5">
+      <button class="btn btn-outline-primary btn-lg w-100" type="submit" name="accion" value="guardar"><i class="bi bi-save me-1"></i> Guardar borrador</button>
+    </div><div class="col-12 col-md-7">
+      <button class="btn btn-success btn-lg w-100" type="submit" name="accion" value="finalizar"><i class="bi bi-check-circle me-1"></i> Finalizar trabajo</button>
+    </div></div>
+  </div>
+  <details class="mb-3"><summary class="text-muted small">No se pudo completar el trabajo</summary>
+    <button class="btn btn-outline-secondary btn-sm mt-2" type="submit" name="accion" value="no_realizado" onclick="return confirm('¿Enviar a administración como trabajo no completado?')">Reportar como no completado</button>
+  </details>
+</form>
+{% for tipo, etiqueta, foto in fotos_requeridas %}{% if foto %}
+<form id="eliminarFotoOT{{ foto.pk }}" method="post" action="{% url 'ordenes_trabajo:eliminar_foto_borrador' orden.pk foto.pk %}">{% csrf_token %}</form>
+{% endif %}{% endfor %}
+
+{% if opciones_consumo %}
+<template id="filaProductoOT">
+  <div class="product-row">
+    <div class="d-flex justify-content-between mb-2"><strong>Producto nuevo</strong><button type="button" class="btn btn-sm btn-outline-danger" data-quitar-ot>Quitar</button></div>
+    <div class="row g-2">
+      <label class="col-12">Producto y origen
+        <select class="form-select" name="producto_ot">
+          <option value="">-- Selecciona producto --</option>
+          {% for origen, stock in opciones_consumo %}<option value="{{ origen }}:{{ stock.pk }}" data-base="{{ stock.insumo.unidad_base }}">{{ stock.insumo.nombre }} · {% if origen == 'contrato' %}En sitio{% else %}Personal{% endif %} · {% if origen == 'contrato' %}{{ stock.stock_estimado|floatformat:"-3" }}{% else %}{{ stock.stock|floatformat:"-3" }}{% endif %} {{ stock.insumo.unidad_corta }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="col-7">Cantidad<input class="form-control" type="number" min="0.001" step="0.001" name="cantidad_ot" placeholder="Cantidad"></label>
+      <label class="col-5">Unidad<select class="form-select" name="unidad_ot"><option value="base">Unidad base</option><option value="g">Gramos (g)</option><option value="kg">Kilogramos (kg)</option><option value="ml">Mililitros (ml)</option><option value="l">Litros (L)</option></select></label>
+    </div>
+  </div>
+</template>
+{% endif %}
+<script>
+(function () {
+  const form = document.getElementById('registroUnificadoOT');
+  const rows = document.getElementById('productosNuevosOT');
+  const template = document.getElementById('filaProductoOT');
+  if (!form) return;
+  const inspections = ['bomba_estado','filtro_estado','nivel_agua','estado_agua'];
+  const sections = ['bomba','filtro'];
+  const status = document.getElementById('estadoCierreOT');
+  function actualizar() {
+    for (const section of sections) {
+      const wrap = document.getElementById(section + 'NovedadWrap');
+      wrap.classList.toggle('d-none', !form.querySelector('[name="' + section + '_estado"][value="novedad"]:checked'));
+    }
+    document.getElementById('resumenInspeccionOT').textContent = inspections.filter(n => {
+      const field = form.querySelector('[name="' + n + '"]:checked, select[name="' + n + '"]');
+      return field && field.value;
+    }).length;
+    document.getElementById('resumenLimpiezaOT').textContent = form.querySelectorAll('.check-option input:checked').length;
+    const productCount = document.getElementById('resumenProductosOT');
+    productCount.textContent = Number(productCount.dataset.guardados) + (rows ? rows.querySelectorAll('.product-row').length : 0);
+    const fotos = Array.from(form.querySelectorAll('[data-foto-ot]')).filter(el => el.dataset.guardada === '1' || el.querySelector('input').files.length).length;
+    document.getElementById('resumenFotosOT').textContent = fotos + '/3';
+    form.querySelector('[data-conteo-fotos]').textContent = fotos + '/3 fotografías obligatorias.';
+    status.classList.toggle('alert-success', fotos === 3);
+    status.classList.toggle('alert-warning', fotos !== 3);
+    status.textContent = fotos === 3 ? 'Listo para finalizar. Las tres fotografías están guardadas o seleccionadas.' :
+      'Aún faltan fotografías. Puedes guardar como borrador y completar el trabajo más tarde.';
+  }
+  if (rows && template) {
+    document.getElementById('agregarProductoOT').addEventListener('click', () => {
+      if (rows.children.length >= 50) return;
+      rows.append(template.content.cloneNode(true));
+      rows.lastElementChild.querySelector('select').focus();
+      actualizar();
+    });
+    rows.addEventListener('click', event => {
+      const button = event.target.closest('[data-quitar-ot]');
+      if (!button) return;
+      button.closest('.product-row').remove();
+      document.getElementById('agregarProductoOT').focus();
+      actualizar();
+    });
+    rows.addEventListener('change', event => {
+      if (event.target.name !== 'producto_ot') return;
+      const base = event.target.selectedOptions[0].dataset.base;
+      const unit = event.target.closest('.product-row').querySelector('[name="unidad_ot"]');
+      const allowed = base === 'kg' ? ['g','kg'] : base === 'l' ? ['ml','l'] : [];
+      Array.from(unit.options).forEach(opt => { opt.hidden = opt.disabled = opt.value !== 'base' && !allowed.includes(opt.value); });
+      unit.value = base === 'kg' ? 'g' : base === 'l' ? 'ml' : 'base';
+    });
+  }
+  form.addEventListener('change', actualizar);
+  form.addEventListener('submit', event => {
+    if (event.submitter && event.submitter.value === 'finalizar' && document.getElementById('resumenFotosOT').textContent !== '3/3') {
+      event.preventDefault();
+      status.scrollIntoView({block: 'center'});
+    }
+  });
+  actualizar();
+})();
+</script>
